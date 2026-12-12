@@ -4,6 +4,14 @@ set -euo pipefail
 # Set workspace to examples/ directory for example map generation
 export WORKSPACE_DIR="$(dirname "$0")/examples"
 
+if [[ "${1:-}" == "--night" ]]; then
+  shift
+  repo_dir="$(dirname "$0")"
+  python_bin="python3"
+  [[ ! -x "$repo_dir/venv/bin/python" ]] || python_bin="$repo_dir/venv/bin/python"
+  exec "$python_bin" "$repo_dir/scripts/generate-night-examples.py" "$@"
+fi
+
 REGIONS=(
   "Banff, AB"
   "British Columbia"
@@ -53,6 +61,7 @@ usage() {
 Usage: ./generate-example-maps.sh [options]
 
 Options:
+  --night        Build the night gallery (use --night --help for filters)
   -f, --force    Re-render maps and rebuild publish/examples assets
   -h, --help     Show this help
 EOF

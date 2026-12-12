@@ -1,0 +1,26 @@
+# A warm ring road and larger neighbourhoods of matching lighting technology.
+# These are photographic estimates for a mixed-retrofit scene.
+saturation: 1.7
+district_metres: 1600
+roads:
+  - names: [Anthony Henday Drive, Anthony Henday Drive NW]
+    power: 3.2
+    ramp_power: 5
+    colour: orange
+
+# An anchor inside each footprint selects the building. The seed picks
+# one colour per installation. Use a one-item list to choose it yourself.
+landmarks:
+  - label: Muttart Conservatory
+    at: [53.535212, -113.477286]
+    colours: [purple, blue, green]
+    spacing: 8
+    spread: 6
+    power: 1.25
+  - label: Hotel Macdonald
+    at: [53.540304, -113.489417]
+    colours: [warm_white, pink, purple]
+    facing: 155
+    spacing: 6
+    spread: 2.5
+    power: 1.3

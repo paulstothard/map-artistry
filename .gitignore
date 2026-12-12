@@ -12,6 +12,11 @@ __pycache__/
 # User workspace - completely ignored (for personal maps)
 user/
 
+# Standalone high-resolution imagery and interrupted region downloads
+/satellite-high.tif
+/satellite-high.png
+.satellite-parts-*/
+
 # Ocean boundaries dataset (local data only; keep directory stub tracked)
 ocean-boundaries/*
 !ocean-boundaries/.gitkeep

@@ -9,11 +9,11 @@ using a polygon from a GeoJSON file or a geocoded place name.
 
 Usage:
     ./download-satellite-image.py --geojson area.geojson
-    ./download-satellite-image.py --place "Edmonton, AB" --zoom 18 --format png
+    ./download-satellite-image.py --place "Edmonton, AB" --quality high --output satellite-high.tif
 
 Output format:
     If --format geotiff (default), saves an EPSG:4326 (WGS84) GeoTIFF (reprojected output from Web Mercator).
-    If --format png, saves a PNG in WGS84 (reprojected output).
+    PNG uses Web Mercator in standard mode and WGS84 in high mode.
 """
 
 import argparse
@@ -27,7 +27,6 @@ import rasterio
 from rasterio.transform import from_bounds
 import numpy as np
 from rasterio.warp import calculate_default_transform, reproject, Resampling
-import os
 import osmnx as ox
 from geojson_bounds import apply_primary_segment_clip
 
@@ -44,7 +43,8 @@ def main():
         "--place", help="Place name to geocode, e.g. 'Downtown Edmonton, AB'"
     )
     parser.add_argument(
-        "--output", default="satellite.tif", help="Output path (default: satellite.tif)"
+        "--output",
+        help="Output path (default: satellite.tif or satellite-high.tif for high quality)",
     )
     parser.add_argument(
         "--format", choices=["geotiff", "png"], default="geotiff", help="Output format"
@@ -52,8 +52,22 @@ def main():
     parser.add_argument(
         "--zoom",
         type=int,
-        default=14,
-        help="Zoom level for satellite tiles (e.g., 13–17)",
+        help="Source zoom (default 14, automatic for high quality)",
+    )
+    parser.add_argument(
+        "--quality",
+        choices=("standard", "high"),
+        default="standard",
+        help="Use high for print-sized imagery downloaded in subregions",
+    )
+    parser.add_argument(
+        "--width", type=float, default=24, help="Print width in inches (high)"
+    )
+    parser.add_argument(
+        "--height",
+        type=float,
+        default=24,
+        help="Print height in inches (high)",
     )
     parser.add_argument(
         "--dpi",
@@ -62,6 +76,9 @@ def main():
         help="DPI for figure rendering (higher = more pixels). Default: 300",
     )
     args = parser.parse_args()
+    if not args.output:
+        stem = "satellite-high" if args.quality == "high" else "satellite"
+        args.output = stem + (".png" if args.format == "png" else ".tif")
 
     # Get polygon from geojson or place
     if args.place:
@@ -75,14 +92,12 @@ def main():
 
     gdf = gdf[gdf.geometry.type.isin(["Polygon", "MultiPolygon"])]
     if gdf.empty:
-        print("No valid polygon features found.")
-        return
+        parser.error("No valid polygon features found.")
 
     gdf = gdf[gdf.geometry.notnull()]
     gdf = gdf[~gdf.is_empty]
     if gdf.empty:
-        print("No valid polygon features found.")
-        return
+        parser.error("No valid polygon features found.")
 
     gdf, primary_segment, antimeridian_clipped = apply_primary_segment_clip(gdf)
     if antimeridian_clipped:
@@ -90,6 +105,19 @@ def main():
             "[ ] Antimeridian boundary detected; "
             f"using primary segment bounds: {primary_segment}"
         )
+
+    if args.quality == "high":
+        from satellite_mosaic import download_mosaic, plan_mosaic
+        from requests import RequestException
+
+        try:
+            plan = plan_mosaic(
+                gdf.total_bounds, args.width, args.height, args.dpi, args.zoom
+            )
+            download_mosaic(plan, args.output, args.dpi, args.format)
+        except (RequestException, OSError, ValueError) as exc:
+            parser.error(str(exc))
+        return
 
     # Project to Web Mercator
     gdf_web = gdf.to_crs(epsg=3857)
@@ -119,7 +147,11 @@ def main():
     gdf_web.boundary.plot(ax=ax, edgecolor="none")
     ax.set_xlim(bounds[0], bounds[2])
     ax.set_ylim(bounds[1], bounds[3])
-    ctx.add_basemap(ax, source=ctx.providers.Esri.WorldImagery, zoom=args.zoom)
+    ctx.add_basemap(
+        ax,
+        source=ctx.providers.Esri.WorldImagery,
+        zoom=14 if args.zoom is None else args.zoom,
+    )
     ax.axis("off")
 
     # Convert to image array

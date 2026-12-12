@@ -1,5 +1,55 @@
 # map-artistry Examples
 
+The 400 px thumbnails link to 1200 px previews. The night simulations use 3600 px wide originals.
+
+## Night simulation
+
+These 29 simulated night photographs use map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Select a thumbnail for a larger image. The three lighting scenarios share the same streets, buildings, traffic, camera position and exposure in each row. They show how a change in lighting technology could look on the mapped street network.
+
+The same lighting rules apply across cities. Look for pale green groups of older lamps and small evening accents on long lit bridges, stadium rims and entertainment venues. Colours are simulated unless supplied by a recognised streetlamp tag.
+
+### Whole cities
+
+Each view uses the geographic framing of its standard map example. Ground widths are approximate.
+
+| Ground width | Sodium-dominant | Mixed retrofit | LED-dominant |
+| --- | --- | --- | --- |
+| Edmonton · 50 km | [![Edmonton, 50 km, sodium](examples/thumbnails/edmonton-ab-night-simulation-sodium.png)](examples/full/edmonton-ab-night-simulation-sodium.png) | [![Edmonton, 50 km, mixed retrofit](examples/thumbnails/edmonton-ab-night-simulation-city.png)](examples/full/edmonton-ab-night-simulation-city.png) | [![Edmonton, 50 km, LED](examples/thumbnails/edmonton-ab-night-simulation-led.png)](examples/full/edmonton-ab-night-simulation-led.png) |
+| Vancouver · 24 km | [![Vancouver, 24 km, sodium](examples/thumbnails/vancouver-bc-night-simulation-sodium.png)](examples/full/vancouver-bc-night-simulation-sodium.png) | [![Vancouver, 24 km, mixed retrofit](examples/thumbnails/vancouver-bc-night-simulation-city.png)](examples/full/vancouver-bc-night-simulation-city.png) | [![Vancouver, 24 km, LED](examples/thumbnails/vancouver-bc-night-simulation-led.png)](examples/full/vancouver-bc-night-simulation-led.png) |
+| San Francisco · 85 km | [![San Francisco, 85 km, sodium](examples/thumbnails/san-francisco-ca-night-simulation-sodium.png)](examples/full/san-francisco-ca-night-simulation-sodium.png) | [![San Francisco, 85 km, mixed retrofit](examples/thumbnails/san-francisco-ca-night-simulation-city.png)](examples/full/san-francisco-ca-night-simulation-city.png) | [![San Francisco, 85 km, LED](examples/thumbnails/san-francisco-ca-night-simulation-led.png)](examples/full/san-francisco-ca-night-simulation-led.png) |
+| Cape Town · 44 km | [![Cape Town, 44 km, sodium](examples/thumbnails/cape-town-south-africa-night-simulation-sodium.png)](examples/full/cape-town-south-africa-night-simulation-sodium.png) | [![Cape Town, 44 km, mixed retrofit](examples/thumbnails/cape-town-south-africa-night-simulation-city.png)](examples/full/cape-town-south-africa-night-simulation-city.png) | [![Cape Town, 44 km, LED](examples/thumbnails/cape-town-south-africa-night-simulation-led.png)](examples/full/cape-town-south-africa-night-simulation-led.png) |
+| Banff · 13 km | [![Banff, 13 km, sodium](examples/thumbnails/banff-ab-night-simulation-sodium.png)](examples/full/banff-ab-night-simulation-sodium.png) | [![Banff, 13 km, mixed retrofit](examples/thumbnails/banff-ab-night-simulation-city.png)](examples/full/banff-ab-night-simulation-city.png) | [![Banff, 13 km, LED](examples/thumbnails/banff-ab-night-simulation-led.png)](examples/full/banff-ab-night-simulation-led.png) |
+
+### Districts
+
+Look for changes in the colour of homes, vehicle headlights and parking lots alongside the streetlight retrofits.
+
+| Ground width | Sodium-dominant | Mixed retrofit | LED-dominant |
+| --- | --- | --- | --- |
+| Edmonton · 14 km | [![Edmonton, 14 km, sodium](examples/thumbnails/edmonton-ab-night-simulation-district-sodium.png)](examples/full/edmonton-ab-night-simulation-district-sodium.png) | [![Edmonton, 14 km, mixed retrofit](examples/thumbnails/edmonton-ab-night-simulation-district-city.png)](examples/full/edmonton-ab-night-simulation-district-city.png) | [![Edmonton, 14 km, LED](examples/thumbnails/edmonton-ab-night-simulation-district-led.png)](examples/full/edmonton-ab-night-simulation-district-led.png) |
+| Vancouver · 10 km | [![Vancouver, 10 km, sodium](examples/thumbnails/vancouver-bc-night-simulation-district-sodium.png)](examples/full/vancouver-bc-night-simulation-district-sodium.png) | [![Vancouver, 10 km, mixed retrofit](examples/thumbnails/vancouver-bc-night-simulation-district-city.png)](examples/full/vancouver-bc-night-simulation-district-city.png) | [![Vancouver, 10 km, LED](examples/thumbnails/vancouver-bc-night-simulation-district-led.png)](examples/full/vancouver-bc-night-simulation-district-led.png) |
+| San Francisco · 14 km | [![San Francisco, 14 km, sodium](examples/thumbnails/san-francisco-ca-night-simulation-district-sodium.png)](examples/full/san-francisco-ca-night-simulation-district-sodium.png) | [![San Francisco, 14 km, mixed retrofit](examples/thumbnails/san-francisco-ca-night-simulation-district-city.png)](examples/full/san-francisco-ca-night-simulation-district-city.png) | [![San Francisco, 14 km, LED](examples/thumbnails/san-francisco-ca-night-simulation-district-led.png)](examples/full/san-francisco-ca-night-simulation-district-led.png) |
+
+### Edmonton traffic
+
+The same 1.4 km stretch of the river valley at 9 p.m. Watch the headlights along the bridge approaches. Cars bunch together and leave gaps, even in heavy traffic. The streetlights stay fixed across all three views.
+
+| Light · 0.15× | Typical · 1× | Heavy · 2.5× |
+| --- | --- | --- |
+| [![light traffic](examples/thumbnails/edmonton-ab-night-simulation-light-traffic.png)](examples/full/edmonton-ab-night-simulation-light-traffic.png) | [![normal traffic](examples/thumbnails/edmonton-ab-night-simulation-normal-traffic.png)](examples/full/edmonton-ab-night-simulation-normal-traffic.png) | [![heavy traffic](examples/thumbnails/edmonton-ab-night-simulation-heavy-traffic.png)](examples/full/edmonton-ab-night-simulation-heavy-traffic.png) |
+
+### Edmonton through the night
+
+These 5 km views share a fixed exposure. Activity falls in homes, businesses and on the roads while streetlights continue to illuminate the corridors.
+
+| 9 p.m. | 3 a.m. |
+| --- | --- |
+| [![Edmonton at 9 p.m.](examples/thumbnails/edmonton-ab-night-simulation-evening.png)](examples/full/edmonton-ab-night-simulation-evening.png) | [![Edmonton at 3 a.m.](examples/thumbnails/edmonton-ab-night-simulation-late.png)](examples/full/edmonton-ab-night-simulation-late.png) |
+
+See [night simulation settings and gallery commands](README.md#night-simulation).
+
+## Colour schemes
+
 These examples are `400×400` thumbnails linking to `1200×1200` full previews, rendered at `24" × 24" @ 150 DPI`. Full-resolution builds (default `300 DPI`) produce approximately `14400×14400` pixel images; use `--format pdf` for print-quality output.
 
 ### Banff, AB

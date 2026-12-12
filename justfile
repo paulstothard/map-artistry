@@ -75,8 +75,38 @@ examples_thumb_dir := workspace_dir / "thumbnails"
 [arg("output_dir", long="output-dir", help="Output folder for generated images")]
 [arg("format", long="format", help="Output format: png, pdf, svg")]
 [arg("dpi", long="dpi", help="Resolution in DPI")]
-build region scheme width="24" height="24" dpi="300" format="png" buffer_km="" text_title="" text_subtitle="" text_location="" text_stats="" output_dir=output_dir:
-    @just _build-map "{{ region }}" "{{ scheme }}" "{{ width }}" "{{ height }}" "{{ dpi }}" "{{ format }}" "{{ buffer_km }}" "{{ text_title }}" "{{ text_subtitle }}" "{{ text_location }}" "{{ text_stats }}" "{{ output_dir }}"
+[arg("satellite_quality", long="satellite-quality", help="Satellite resolution (standard or high)")]
+build region scheme width="24" height="24" dpi="300" format="png" buffer_km="" text_title="" text_subtitle="" text_location="" text_stats="" output_dir=output_dir satellite_quality="standard":
+    @just _build-map "{{ region }}" "{{ scheme }}" "{{ width }}" "{{ height }}" "{{ dpi }}" "{{ format }}" "{{ buffer_km }}" "{{ text_title }}" "{{ text_subtitle }}" "{{ text_location }}" "{{ text_stats }}" "{{ output_dir }}" {{quote(satellite_quality)}}
+
+# Simulate an aerial night photograph from OpenStreetMap lights and inferred activity
+[arg("center", long="center", help="Latitude,longitude in decimal degrees")]
+[arg("span_km", long="span-km", help="Ground width in kilometres or region for the cached map extent")]
+[arg("lighting", long="lighting", help="Optional night lighting YAML with colour and road settings")]
+[arg("variation", long="variation", help="Lighting variation and traffic clustering (0–1.5)")]
+[arg("haze", long="haze", help="Atmospheric scattering multiplier (0–5)")]
+[arg("osm_file", long="osm-file", help="Local OSM PBF or XML extract")]
+[arg("spacing", long="spacing", help="Inferred streetlight spacing multiplier")]
+[arg("led_kelvin", long="led-kelvin", help="Typical LED temperature (2700–5000 K)")]
+[arg("era", long="era", help="sodium_dominant, mixed_retrofit or led_dominant")]
+[arg("hour", long="hour", help="Local hour of activity (0–23)")]
+[arg("driving_side", long="driving-side", help="Fallback driving side (right or left)")]
+[arg("traffic", long="traffic", help="Vehicle density multiplier")]
+[arg("exposure", long="exposure", help="Camera exposure multiplier")]
+[arg("seed", long="seed", help="Seed for repeatable light placement")]
+[arg("width", long="width", help="Map width in inches")]
+[arg("height", long="height", help="Map height in inches")]
+[arg("dpi", long="dpi", help="Resolution in DPI")]
+[arg("output_dir", long="output-dir", help="Output folder for PNG images")]
+build-night region driving_side="right" lighting="" center="" span_km="16" variation="1" haze="1" osm_file="" spacing="1" led_kelvin="4250" era="mixed_retrofit" hour="21" traffic="1" exposure="1" seed="42" width="12" height="12" dpi="200" output_dir=output_dir:
+    @{{quote(python)}} {{quote(scripts_dir / "night_simulation.py")}} {{quote(region)}} \
+        --workspace {{quote(workspace_dir)}} --output-dir {{quote(output_dir)}} \
+        --center={{quote(center)}} --span-km {{quote(span_km)}} --era {{quote(era)}} \
+        {{if lighting == "" { "" } else { "--lighting " + quote(lighting) }}} \
+        --variation {{quote(variation)}} --haze {{quote(haze)}} {{if osm_file == "" { "" } else { "--osm-file " + quote(osm_file) }}} \
+        --spacing {{quote(spacing)}} --led-kelvin {{quote(led_kelvin)}} \
+        --driving-side {{quote(driving_side)}} --hour {{quote(hour)}} --traffic {{quote(traffic)}} --exposure {{quote(exposure)}} \
+        --seed {{quote(seed)}} --width {{quote(width)}} --height {{quote(height)}} --dpi {{quote(dpi)}}
 
 # Build a route map from region + GPX (region boundary with GPX route overlay)
 [arg("height", long="height", help="Map height in inches")]
@@ -90,8 +120,9 @@ build region scheme width="24" height="24" dpi="300" format="png" buffer_km="" t
 [arg("format", long="format", help="Output format: png, pdf, svg")]
 [arg("dpi", long="dpi", help="Resolution in DPI")]
 [arg("text_units", long="text-units", help="Route stat units: auto, metric, imperial")]
-build-route region gpx scheme width="24" height="24" dpi="300" format="png" buffer_km="" text_title="" text_subtitle="" text_location="" text_stats="" text_units="auto" output_dir=output_dir:
-    @just _build-map-route "{{ region }}" "{{ gpx }}" "{{ scheme }}" "{{ width }}" "{{ height }}" "{{ dpi }}" "{{ format }}" "{{ buffer_km }}" "{{ text_title }}" "{{ text_subtitle }}" "{{ text_location }}" "{{ text_stats }}" "{{ text_units }}" "{{ output_dir }}"
+[arg("satellite_quality", long="satellite-quality", help="Satellite resolution (standard or high)")]
+build-route region gpx scheme width="24" height="24" dpi="300" format="png" buffer_km="" text_title="" text_subtitle="" text_location="" text_stats="" text_units="auto" output_dir=output_dir satellite_quality="standard":
+    @just _build-map-route "{{ region }}" "{{ gpx }}" "{{ scheme }}" "{{ width }}" "{{ height }}" "{{ dpi }}" "{{ format }}" "{{ buffer_km }}" "{{ text_title }}" "{{ text_subtitle }}" "{{ text_location }}" "{{ text_stats }}" "{{ text_units }}" "{{ output_dir }}" {{quote(satellite_quality)}}
 
 # Build a route map from GPX only (derive region boundary from GPX bbox)
 [arg("height", long="height", help="Map height in inches")]
@@ -105,8 +136,9 @@ build-route region gpx scheme width="24" height="24" dpi="300" format="png" buff
 [arg("format", long="format", help="Output format: png, pdf, svg")]
 [arg("dpi", long="dpi", help="Resolution in DPI")]
 [arg("text_units", long="text-units", help="Route stat units: auto, metric, imperial")]
-build-gpx gpx scheme width="24" height="24" dpi="300" format="png" buffer_km="5" text_title="" text_subtitle="" text_location="" text_stats="" text_units="auto" output_dir=output_dir:
-    @just _build-map-gpx "{{ gpx }}" "{{ scheme }}" "{{ width }}" "{{ height }}" "{{ dpi }}" "{{ format }}" "{{ buffer_km }}" "{{ text_title }}" "{{ text_subtitle }}" "{{ text_location }}" "{{ text_stats }}" "{{ text_units }}" "{{ output_dir }}"
+[arg("satellite_quality", long="satellite-quality", help="Satellite resolution (standard or high)")]
+build-gpx gpx scheme width="24" height="24" dpi="300" format="png" buffer_km="5" text_title="" text_subtitle="" text_location="" text_stats="" text_units="auto" output_dir=output_dir satellite_quality="standard":
+    @just _build-map-gpx "{{ gpx }}" "{{ scheme }}" "{{ width }}" "{{ height }}" "{{ dpi }}" "{{ format }}" "{{ buffer_km }}" "{{ text_title }}" "{{ text_subtitle }}" "{{ text_location }}" "{{ text_stats }}" "{{ text_units }}" "{{ output_dir }}" {{quote(satellite_quality)}}
 
 # Build all color schemes for a region
 [arg("height", long="height", help="Map height in inches")]
@@ -227,6 +259,7 @@ help:
     @echo "  just build [--width 24] [--height 24] [--dpi 300] [--format png] [--buffer-km N] [--text-title ...] [--text-subtitle ...] [--text-location ...] [--text-stats ...] [--output-dir output] REGION SCHEME"
     @echo "  just build-route [--width 24] [--height 24] [--dpi 300] [--format png] [--buffer-km N] [--text-title ...] [--text-subtitle ...] [--text-location ...] [--text-stats ...] [--text-units auto] [--output-dir output] REGION GPX SCHEME"
     @echo "  just build-gpx [--width 24] [--height 24] [--dpi 300] [--format png] [--buffer-km 20] [--text-title ...] [--text-subtitle ...] [--text-location ...] [--text-stats ...] [--text-units auto] [--output-dir output] GPX SCHEME"
+    @echo "  just build-night [OPTIONS] REGION"
     @echo "  just build-all-schemes [OPTIONS] REGION"
     @echo "  just build-all-route-schemes [OPTIONS] REGION GPX"
     @echo "  just build-all-gpx-schemes [OPTIONS] GPX"
@@ -292,13 +325,33 @@ help:
 # Internal Recipes (prefixed with _)
 # ============================================================================
 
+# Standard builds keep the original cache. High-resolution builds check extent and print scale.
+_satellite geojson output zoom width height dpi:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [ "{{ zoom }}" = auto ]; then
+        args=(--quality high --width "{{ width }}" --height "{{ height }}")
+    elif [ -f {{quote(output)}} ]; then
+        echo "   ✓ Satellite imagery exists"
+        exit 0
+    else
+        args=(--zoom "{{ zoom }}")
+    fi
+    {{ python }} "{{ scripts_dir }}/download-satellite-image.py" \
+        --geojson {{quote(geojson)}} --output {{quote(output)}} --dpi "{{ dpi }}" "${args[@]}"
+
 # Main build orchestration
-_build-map region scheme width height dpi format buffer text_title text_subtitle text_location text_stats output_dir:
+_build-map region scheme width height dpi format buffer text_title text_subtitle text_location text_stats output_dir satellite_quality:
     #!/usr/bin/env bash
     set -euo pipefail
 
     REGION="{{ region }}"
     SCHEME="{{ scheme }}"
+    case {{quote(satellite_quality)}} in
+        standard) SAT_SUFFIX="" ;;
+        high) SAT_SUFFIX="-high" ;;
+        *) echo "Choose --satellite-quality standard or high" >&2; exit 1 ;;
+    esac
     WIDTH={{ width }}
     HEIGHT={{ height }}
     DPI={{ dpi }}
@@ -318,7 +371,7 @@ _build-map region scheme width height dpi format buffer text_title text_subtitle
     # Sanitize region name for filesystem (replace spaces, slashes, etc.)
     LOCATION=$(echo "$REGION" | tr '[:upper:]' '[:lower:]' | sed 's/[, ]/-/g' | sed 's/--*/-/g')
     DATA_DIR="{{ regions_dir }}/$LOCATION"
-    OUTPUT_DIR="{{ output_dir }}/${LOCATION}-${SCHEME}"
+    OUTPUT_DIR="{{ output_dir }}/${LOCATION}-${SCHEME}${SAT_SUFFIX}"
     CONFIG_DIR="{{ configs_dir }}"
 
     echo "🗺️  Building map: $REGION ($SCHEME scheme)"
@@ -375,6 +428,7 @@ _build-map region scheme width height dpi format buffer text_title text_subtitle
     echo "   📊 Area: ${AREA_KM2} km² (tier: ${TIER})"
     echo "   📦 Strategy:"
     echo "      • DEM: ${DEM_SOURCE}"
+    if [ -n "$SAT_SUFFIX" ]; then SAT_ZOOM=auto; fi
     echo "      • Satellite zoom: ${SAT_ZOOM}"
     echo "      • Layers: ${OSM_SOURCE}"
     echo ""
@@ -462,16 +516,8 @@ _build-map region scheme width height dpi format buffer text_title text_subtitle
     fi
 
     # Download satellite imagery
-    if [ ! -f "$DATA_DIR/satellite.tif" ]; then
-        echo "   🛰️  Downloading satellite imagery (zoom ${SAT_ZOOM})..."
-        {{ python }} "{{ scripts_dir }}/download-satellite-image.py" \
-            --geojson "$DATA_DIR/area.geojson" \
-            --output "$DATA_DIR/satellite.tif" \
-            --zoom "$SAT_ZOOM" \
-            --dpi "$DPI"
-    else
-        echo "   ✓ Satellite imagery exists"
-    fi
+    SATELLITE="$DATA_DIR/satellite${SAT_SUFFIX}.tif"
+    just _satellite "$DATA_DIR/area.geojson" "$SATELLITE" "$SAT_ZOOM" "$WIDTH" "$HEIGHT" "$DPI"
 
     # Derive a local ocean layer whenever the source dataset is installed.
     if [ -f "$OCEAN_SHP" ] && [ ! -f "$DATA_DIR/layers/ocean.gpkg" ]; then
@@ -495,9 +541,9 @@ _build-map region scheme width height dpi format buffer text_title text_subtitle
     # Step 6: Generate configuration
     # ========================================================================
     echo "⚙️  Step 6: Generating map configuration..."
-    CONFIG_BASE="$CONFIG_DIR/${LOCATION}-${SCHEME}-base.yaml"
+    CONFIG_BASE="$CONFIG_DIR/${LOCATION}-${SCHEME}${SAT_SUFFIX}-base.yaml"
     CONFIG_OVERLAY="$CONFIG_DIR/${LOCATION}-${SCHEME}-overlay.yaml"
-    CONFIG_FINAL="$CONFIG_DIR/${LOCATION}-${SCHEME}-final.yaml"
+    CONFIG_FINAL="$CONFIG_DIR/${LOCATION}-${SCHEME}${SAT_SUFFIX}-final.yaml"
 
     # Build config args array for text options
     CONFIG_ARGS=()
@@ -517,7 +563,7 @@ _build-map region scheme width height dpi format buffer text_title text_subtitle
         --schemes-dir "{{ schemes_dir }}" \
         --scheme "$SCHEME" \
         --dem "$DATA_DIR/dem.tif" \
-        --satellite "$DATA_DIR/satellite.tif" \
+        --satellite "$SATELLITE" \
         "${CONFIG_ARGS[@]}"
 
     # Apply overlay if exists
@@ -539,7 +585,7 @@ _build-map region scheme width height dpi format buffer text_title text_subtitle
     # Step 7: Generate map
     # ========================================================================
     echo "🎨 Step 7: Rendering map..."
-    OUTPUT_FILE="$OUTPUT_DIR/${LOCATION}-${SCHEME}.${FORMAT}"
+    OUTPUT_FILE="$OUTPUT_DIR/${LOCATION}-${SCHEME}${SAT_SUFFIX}.${FORMAT}"
 
     {{ python }} "{{ scripts_dir }}/generate-map.py" \
         "$CONFIG_FINAL" \
@@ -562,13 +608,18 @@ _build-map region scheme width height dpi format buffer text_title text_subtitle
     echo ""
 
 # Build orchestration for region + GPX route map
-_build-map-route region gpx scheme width height dpi format buffer text_title text_subtitle text_location text_stats text_units output_dir:
+_build-map-route region gpx scheme width height dpi format buffer text_title text_subtitle text_location text_stats text_units output_dir satellite_quality:
     #!/usr/bin/env bash
     set -euo pipefail
 
     REGION="{{ region }}"
     GPX_PATH="{{ gpx }}"
     SCHEME="{{ scheme }}"
+    case {{quote(satellite_quality)}} in
+        standard) SAT_SUFFIX="" ;;
+        high) SAT_SUFFIX="-high" ;;
+        *) echo "Choose --satellite-quality standard or high" >&2; exit 1 ;;
+    esac
     WIDTH={{ width }}
     HEIGHT={{ height }}
     DPI={{ dpi }}
@@ -594,7 +645,7 @@ _build-map-route region gpx scheme width height dpi format buffer text_title tex
     LOCATION=$(echo "$REGION" | tr '[:upper:]' '[:lower:]' | sed 's/[, ]/-/g' | sed 's/--*/-/g')
     ROUTE_NAME=$(basename "$GPX_PATH" .gpx | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9]/-/g' | sed 's/--*/-/g')
     DATA_DIR="{{ regions_dir }}/$LOCATION"
-    OUTPUT_DIR="{{ output_dir }}/${LOCATION}-route-${ROUTE_NAME}-${SCHEME}"
+    OUTPUT_DIR="{{ output_dir }}/${LOCATION}-route-${ROUTE_NAME}-${SCHEME}${SAT_SUFFIX}"
     CONFIG_DIR="{{ configs_dir }}"
 
     echo "🗺️  Building route map: $REGION ($SCHEME scheme)"
@@ -652,6 +703,7 @@ _build-map-route region gpx scheme width height dpi format buffer text_title tex
     echo "   📊 Area: ${AREA_KM2} km² (tier: ${TIER})"
     echo "   📦 Strategy:"
     echo "      • DEM: ${DEM_SOURCE}"
+    if [ -n "$SAT_SUFFIX" ]; then SAT_ZOOM=auto; fi
     echo "      • Satellite zoom: ${SAT_ZOOM}"
     echo "      • Layers: ${OSM_SOURCE}"
     echo ""
@@ -708,12 +760,8 @@ _build-map-route region gpx scheme width height dpi format buffer text_title tex
         echo "   ✓ Layers exist"
     fi
 
-    if [ ! -f "$DATA_DIR/satellite.tif" ]; then
-        echo "   🛰️  Downloading satellite imagery (zoom ${SAT_ZOOM})..."
-        {{ python }} "{{ scripts_dir }}/download-satellite-image.py" --geojson "$DATA_DIR/area.geojson" --output "$DATA_DIR/satellite.tif" --zoom "$SAT_ZOOM" --dpi "$DPI"
-    else
-        echo "   ✓ Satellite imagery exists"
-    fi
+    SATELLITE="$DATA_DIR/satellite${SAT_SUFFIX}.tif"
+    just _satellite "$DATA_DIR/area.geojson" "$SATELLITE" "$SAT_ZOOM" "$WIDTH" "$HEIGHT" "$DPI"
 
     if [ -f "$OCEAN_SHP" ] && [ ! -f "$DATA_DIR/layers/ocean.gpkg" ]; then
         echo "   🌊 Preparing ocean layer..."
@@ -728,9 +776,9 @@ _build-map-route region gpx scheme width height dpi format buffer text_title tex
     echo ""
 
     echo "⚙️  Step 7: Generating map configuration..."
-    CONFIG_BASE="$CONFIG_DIR/${LOCATION}-route-${ROUTE_NAME}-${SCHEME}-base.yaml"
+    CONFIG_BASE="$CONFIG_DIR/${LOCATION}-route-${ROUTE_NAME}-${SCHEME}${SAT_SUFFIX}-base.yaml"
     CONFIG_OVERLAY="$CONFIG_DIR/${LOCATION}-route-${ROUTE_NAME}-${SCHEME}-overlay.yaml"
-    CONFIG_FINAL="$CONFIG_DIR/${LOCATION}-route-${ROUTE_NAME}-${SCHEME}-final.yaml"
+    CONFIG_FINAL="$CONFIG_DIR/${LOCATION}-route-${ROUTE_NAME}-${SCHEME}${SAT_SUFFIX}-final.yaml"
 
     CONFIG_ARGS=(
         "--gpx" "$GPX_PATH"
@@ -749,7 +797,7 @@ _build-map-route region gpx scheme width height dpi format buffer text_title tex
         --schemes-dir "{{ schemes_dir }}" \
         --scheme "$SCHEME" \
         --dem "$DATA_DIR/dem.tif" \
-        --satellite "$DATA_DIR/satellite.tif" \
+        --satellite "$SATELLITE" \
         "${CONFIG_ARGS[@]}"
 
     if [ -f "$CONFIG_OVERLAY" ]; then
@@ -761,7 +809,7 @@ _build-map-route region gpx scheme width height dpi format buffer text_title tex
     fi
 
     echo "🎨 Step 8: Rendering map..."
-    OUTPUT_FILE="$OUTPUT_DIR/${LOCATION}-route-${ROUTE_NAME}-${SCHEME}.${FORMAT}"
+    OUTPUT_FILE="$OUTPUT_DIR/${LOCATION}-route-${ROUTE_NAME}-${SCHEME}${SAT_SUFFIX}.${FORMAT}"
 
     {{ python }} "{{ scripts_dir }}/generate-map.py" \
         "$CONFIG_FINAL" \
@@ -778,12 +826,17 @@ _build-map-route region gpx scheme width height dpi format buffer text_title tex
     echo "✅ Route map complete: $OUTPUT_FILE"
 
 # Build orchestration for GPX-only route map (region derived from GPX bbox)
-_build-map-gpx gpx scheme width height dpi format buffer text_title text_subtitle text_location text_stats text_units output_dir:
+_build-map-gpx gpx scheme width height dpi format buffer text_title text_subtitle text_location text_stats text_units output_dir satellite_quality:
     #!/usr/bin/env bash
     set -euo pipefail
 
     GPX_PATH="{{ gpx }}"
     SCHEME="{{ scheme }}"
+    case {{quote(satellite_quality)}} in
+        standard) SAT_SUFFIX="" ;;
+        high) SAT_SUFFIX="-high" ;;
+        *) echo "Choose --satellite-quality standard or high" >&2; exit 1 ;;
+    esac
     WIDTH={{ width }}
     HEIGHT={{ height }}
     DPI={{ dpi }}
@@ -809,7 +862,7 @@ _build-map-gpx gpx scheme width height dpi format buffer text_title text_subtitl
     ROUTE_NAME=$(basename "$GPX_PATH" .gpx | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9]/-/g' | sed 's/--*/-/g')
     LOCATION="route-${ROUTE_NAME}"
     DATA_DIR="{{ routes_dir }}/$ROUTE_NAME"
-    OUTPUT_DIR="{{ output_dir }}/${ROUTE_NAME}-${SCHEME}"
+    OUTPUT_DIR="{{ output_dir }}/${ROUTE_NAME}-${SCHEME}${SAT_SUFFIX}"
     CONFIG_DIR="{{ configs_dir }}"
 
     echo "🗺️  Building GPX-derived route map ($SCHEME scheme)"
@@ -856,6 +909,7 @@ _build-map-gpx gpx scheme width height dpi format buffer text_title text_subtitl
     echo "   📊 Area: ${AREA_KM2} km² (tier: ${TIER})"
     echo "   📦 Strategy:"
     echo "      • DEM: ${DEM_SOURCE}"
+    if [ -n "$SAT_SUFFIX" ]; then SAT_ZOOM=auto; fi
     echo "      • Satellite zoom: ${SAT_ZOOM}"
     echo "      • Layers: ${OSM_SOURCE}"
     echo ""
@@ -890,12 +944,8 @@ _build-map-gpx gpx scheme width height dpi format buffer text_title text_subtitl
         echo "   ✓ Layers exist"
     fi
 
-    if [ ! -f "$DATA_DIR/satellite.tif" ]; then
-        echo "   🛰️  Downloading satellite imagery (zoom ${SAT_ZOOM})..."
-        {{ python }} "{{ scripts_dir }}/download-satellite-image.py" --geojson "$DATA_DIR/area.geojson" --output "$DATA_DIR/satellite.tif" --zoom "$SAT_ZOOM" --dpi "$DPI"
-    else
-        echo "   ✓ Satellite imagery exists"
-    fi
+    SATELLITE="$DATA_DIR/satellite${SAT_SUFFIX}.tif"
+    just _satellite "$DATA_DIR/area.geojson" "$SATELLITE" "$SAT_ZOOM" "$WIDTH" "$HEIGHT" "$DPI"
 
     OCEAN_SHP="{{ ocean_boundaries_dir }}/World_Seas_IHO_v3.shp"
     if [ -f "$OCEAN_SHP" ] && [ ! -f "$DATA_DIR/layers/ocean.gpkg" ]; then
@@ -905,9 +955,9 @@ _build-map-gpx gpx scheme width height dpi format buffer text_title text_subtitl
     echo ""
 
     echo "⚙️  Step 5: Generating map configuration..."
-    CONFIG_BASE="$CONFIG_DIR/${LOCATION}-${SCHEME}-base.yaml"
+    CONFIG_BASE="$CONFIG_DIR/${LOCATION}-${SCHEME}${SAT_SUFFIX}-base.yaml"
     CONFIG_OVERLAY="$CONFIG_DIR/${LOCATION}-${SCHEME}-overlay.yaml"
-    CONFIG_FINAL="$CONFIG_DIR/${LOCATION}-${SCHEME}-final.yaml"
+    CONFIG_FINAL="$CONFIG_DIR/${LOCATION}-${SCHEME}${SAT_SUFFIX}-final.yaml"
 
     CONFIG_ARGS=(
         "--gpx" "$GPX_PATH"
@@ -926,7 +976,7 @@ _build-map-gpx gpx scheme width height dpi format buffer text_title text_subtitl
         --schemes-dir "{{ schemes_dir }}" \
         --scheme "$SCHEME" \
         --dem "$DATA_DIR/dem.tif" \
-        --satellite "$DATA_DIR/satellite.tif" \
+        --satellite "$SATELLITE" \
         "${CONFIG_ARGS[@]}"
 
     if [ -f "$CONFIG_OVERLAY" ]; then
@@ -937,7 +987,7 @@ _build-map-gpx gpx scheme width height dpi format buffer text_title text_subtitl
     fi
 
     echo "🎨 Step 6: Rendering map..."
-    OUTPUT_FILE="$OUTPUT_DIR/${ROUTE_NAME}-${SCHEME}.${FORMAT}"
+    OUTPUT_FILE="$OUTPUT_DIR/${ROUTE_NAME}-${SCHEME}${SAT_SUFFIX}.${FORMAT}"
 
     {{ python }} "{{ scripts_dir }}/generate-map.py" \
         "$CONFIG_FINAL" \

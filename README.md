@@ -186,6 +186,110 @@ just build --output-dir my-maps "Edmonton, AB" coral
 just schemes
 ```
 
+### Night simulation
+
+`just build-night` simulates a straight-down night photograph. It uses mapped streetlights and infers additional sources along streets, near building entrances and in surface parking lots. Road class, lane count and local hour influence the number of vehicles. Light pools and camera bloom combine before exposure. The lighting eras and activity levels are artistic scenarios on the current street network.
+
+The relative brightness of side streets and major roads was tuned visually against [NASA’s Edmonton night photograph](https://eol.jsc.nasa.gov/SearchPhotos/photo.pl?frame=12432&mission=ISS026&roll=E) and [San Francisco Bay imagery](https://science.nasa.gov/earth/earth-observatory/san-francisco-region-at-night-82198/). Outside built-up areas the simulation infers fewer streetlights and less local traffic. The renderer runs entirely from map data.
+
+[![Edmonton at night, a 50 km view across the city and surrounding communities](examples/full/edmonton-ab-night-simulation-city.png)](EXAMPLES.md#night-simulation)
+
+**Edmonton, 9 p.m.** The full-city view above uses mixed lighting. The 14 km views below hold the camera and vehicle positions fixed as the lighting technology changes.
+
+| Sodium-dominant | Mixed retrofit | LED-dominant |
+| --- | --- | --- |
+| [![Central Edmonton, sodium](examples/thumbnails/edmonton-ab-night-simulation-district-sodium.png)](examples/full/edmonton-ab-night-simulation-district-sodium.png) | [![Central Edmonton, mixed retrofit](examples/thumbnails/edmonton-ab-night-simulation-district-city.png)](examples/full/edmonton-ab-night-simulation-district-city.png) | [![Central Edmonton, LED](examples/thumbnails/edmonton-ab-night-simulation-district-led.png)](examples/full/edmonton-ab-night-simulation-district-led.png) |
+
+Explore [all 29 night simulations](EXAMPLES.md#night-simulation), including Vancouver, San Francisco, Cape Town, Banff and Edmonton traffic and time comparisons. Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
+
+```bash
+just build-night "Edmonton, AB"
+
+# Use the framing of the standard region map cached in the examples workspace
+WORKSPACE_DIR=examples just build-night --span-km region --exposure 2.5 "Edmonton, AB"
+
+# A 14 km district view with warm streetlights
+just build-night --center 53.536,-113.502 --span-km 14 --era sodium_dominant "Edmonton, AB"
+
+# Change --traffic to 2.5 for the same bridge approaches with heavier traffic
+just build-night --center 53.532,-113.509 --span-km 1.4 --width 8 --height 5 --traffic 0.15 "Edmonton, AB"
+```
+
+| Option | Effect |
+| --- | --- |
+| `--span-km` | Ground width in kilometres (default 16). Use `region` with a cached standard boundary to match its framing and 2% inset. |
+| `--center LAT,LON` | Centre a numeric span on a specific location. |
+| `--lighting FILE` | Optional YAML file for colour saturation, neighbourhood lighting patterns, named roads and landmarks. The output filename includes the preset name. |
+| `--variation` | From 0 to 1.5 (default 1). Controls irregularities in inferred lamp spacing, fixture brightness, replacements, light pools and traffic. At 0, inferred lamps are regularly spaced and vehicles are placed independently without simulated queues. Known pole positions stay fixed. |
+| `--haze` | Atmospheric scattering from 0 to 5 (default 1). Above 5 km ground width, dense clusters of lights gradually gain a wider halo. The effect reaches full strength at 40 km and is independent of print DPI. Use 0 to turn off atmospheric glow. |
+| `--era` | `sodium_dominant`, `mixed_retrofit` (default) or `led_dominant`. Affects streetlights, parking, buildings, decorative lights and headlights. The mixed scenario uses recognised lamp types and `light:colour` tags where available. |
+| `--led-kelvin`, `--spacing` | Typical LED temperature (2700–5000 K, default 4250) and inferred pole spacing multiplier (default 1). A value of 1.5 spaces inferred poles 50% farther apart. |
+| `--hour`, `--traffic` | Local activity hour (0–23, default 21) and traffic multiplier (default 1, zero removes vehicles). All hours use nighttime lighting. |
+| `--driving-side` | Use `right` (default) or `left` for roads without an OSM `driving_side` tag. |
+| `--seed`, `--exposure` | Random seed (42) and camera exposure multiplier (1). Keep both fixed for comparisons. |
+| `--width`, `--height`, `--dpi` | Print dimensions in inches and resolution (12 × 12 at 200 DPI). Changing DPI preserves distances between lights. |
+
+**Traffic lanes.** Vehicles follow OSM one-way directions and stay on the selected driving side on two-way roads. The renderer reads `lanes`, `lanes:forward` and `lanes:backward`. It can also count entries in `turn:lanes` tags. If counts are missing, it estimates lanes from road width or road class. Shared centre turn lanes and ambiguous middle lanes stay clear of through traffic. On a single shared lane, vehicles travel in one direction per segment.
+
+Vehicles travel in groups with open stretches between them. Gaps can span several mapped road segments, and opposing lanes can fill at different times. At mapped signals, simulated red lights encourage queues on the approach. With the same view, hour and seed, increasing `--traffic` adds vehicles while keeping existing ones in place.
+
+**Road close-ups.** At fine resolution you can see paired headlights, forward beams, red taillights and light reflected off vehicle roofs. On major roads, solid lines separate opposing traffic and dashes divide lanes travelling the same way. The renderer estimates the markings and the shape of lane merges, and aims streetlight pools toward the roadway. These details fade into the wider view between 0.55 and 1.6 metres per pixel. To see individual vehicles, render a smaller area or increase the output resolution. This example covers 125 metres of River Valley Road.
+
+```bash
+WORKSPACE_DIR=examples just build-night --center 53.531965,-113.51093 \
+  --span-km 0.125 --traffic 2.5 --width 10 --height 5 --dpi 120 "Edmonton, AB"
+```
+
+**Colour and location.** The same rules apply everywhere. Small groups of older lamps on local streets and parking lots can have a pale green mercury-vapour tint. Height or storey counts suggest where to put red beacons. Mapped runways and taxiways can have white and blue edge lights respectively. A hangar alone adds no airfield lighting.
+
+From 17:00 until midnight, large stadiums and explicitly lit pitches can have white perimeter lights. The mixed and LED scenarios also add colour along large stadium rims, long lit road bridges over water and street-facing signs at mapped entertainment venues. The seed chooses a consistent hue for each installation. The renderer estimates both placement and colour without looking up individual landmarks or event schedules. Feature coverage varies, especially in older caches that lack airfield, tower or sports data.
+
+**Named roads and interchanges.** The optional [Edmonton preset](examples/night/edmonton.yaml) gives Anthony Henday Drive a warm ring of lights with brighter ramps. To reproduce the 3600 px version using the cached examples workspace, run
+
+```bash
+WORKSPACE_DIR=examples just build-night --span-km region --exposure 2.5 \
+  --lighting examples/night/edmonton.yaml --led-kelvin 4750 \
+  --width 24 --height 24 --dpi 150 "Edmonton, AB"
+```
+
+Copy the YAML file to apply the same approach elsewhere. Each entry under `roads` matches complete OSM road names in `names`, ignoring case. List spelling and directional variants separately. `power` multiplies streetlamp output. Optional `ramp_power` follows connected link roads through an interchange, including unnamed ramps. It skips roads tagged `lit=no` and leaves traffic density unchanged. In the mixed scenario, `colour` sets the inferred lamp colour while preserving mapped colours and known lamp types.
+
+`saturation` adjusts the whole photograph (default 1). `district_metres` controls how far similar lighting technologies tend to cluster (default 610 m). Larger values suggest neighbourhoods upgraded together. The simulation does not infer construction dates.
+
+**Landmark lighting.** The [Edmonton preset](examples/night/edmonton.yaml) also shows how to light the Muttart Conservatory and the river-facing walls of Hotel Macdonald. Add an entry under `landmarks` for any building. Place `at: [latitude, longitude]` inside the desired footprint. The renderer skips ambiguous matches, missing buildings and buildings tagged `lit=no`. The optional `label` is for the render log.
+
+- `colours` lists possible colours. The seed chooses one per site and keeps it consistent across zoom levels. Use a single entry such as `[purple]` for a specific occasion. Changing `--seed` also changes traffic and other lighting.
+- `power` sets relative output per fixture. `spacing` and `spread` are in metres. Set `spread` to 0 for individual bulbs or increase it for a softer wash over glass.
+- `facing` selects walls facing within 60° of a compass bearing (0° north, 90° east). Omit it to illuminate the outer perimeter.
+
+These accents appear from 17:00 until midnight in mixed and LED scenarios. To see both landmarks in one view, use the cached Edmonton data with
+
+```bash
+WORKSPACE_DIR=examples just build-night --lighting examples/night/edmonton.yaml \
+  --center 53.53774,-113.4835 --span-km 1.62 --led-kelvin 4750 \
+  --width 12 --height 9 --dpi 180 "Edmonton, AB"
+```
+
+**Data sources.** The renderer checks the region cache for detailed OSM GeoPackages. Where available, it recovers entrance, parking and lighting tags from the matching original OSMnx responses. It reports source coverage and inferred light counts before rendering. Missing entrances are estimated from roads and service lanes. Regions with only Natural Earth layers need detailed OSM data for a night view.
+
+For an offline build, provide a local OpenStreetMap extract covering the view and a small surrounding margin. Use coordinates or a cached centre to avoid geocoding. The reader accepts OSM XML and regional `.osm.pbf` files such as [Geofabrik downloads](https://download.geofabrik.de/).
+
+```bash
+just build-night --osm-file alberta-latest.osm.pbf --center 53.536,-113.502 --span-km 14 "Edmonton, AB"
+```
+
+Without a local extract or adequate region cache, the renderer requests OSM features through OSMnx and caches responses in `$WORKSPACE_DIR/cache/night-simulation/`. PNGs go to `$WORKSPACE_DIR/output/<location>-night-simulation/` or the corresponding subfolder under `--output-dir`.
+
+**Rebuilding the gallery.** The night gallery uses the `examples/` workspace. It saves 3600 px wide originals in `examples/output/`, 1200 px previews in `examples/full/` and 400 px thumbnails in `examples/thumbnails/`. Existing preview pairs are skipped. Use `--force` to regenerate them from source data.
+
+```bash
+./generate-example-maps.sh --night
+./generate-example-maps.sh --night --city edmonton --view city --force
+./generate-example-maps.sh --night --city vancouver --era led_dominant --force
+./generate-example-maps.sh --night --city banff --osm-file alberta-latest.osm.pbf --force
+./generate-example-maps.sh --night --help
+```
+
 ### Route Maps
 
 Route maps overlay a GPX track on the map and optionally display a stats panel with title, subtitle, and custom metrics.
@@ -217,6 +321,29 @@ just build-gpx \
 ```
 
 All settings (boundary padding, DEM source, satellite zoom, layer source) are calculated automatically based on region size. Use `--buffer-km` to override the automatic extra distance added around the region boundary, in kilometers.
+
+### High-resolution satellite imagery
+
+For a large print, use `--satellite-quality high` with the `satellite` scheme. This option works with `just build`, `just build-route` and `just build-gpx`. The default is `standard`.
+
+```bash
+just build --satellite-quality high --width 24 --height 24 --dpi 300 "Edmonton, AB" satellite
+```
+
+A 24-inch square print at 300 DPI needs 7,200 pixels per side. High quality chooses a source zoom from the map extent and print dimensions, allowing for the usual 2% inset on each edge. The downloader requests aligned subregions from [Esri World Imagery](https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer), assembles them on disk and reprojects the complete image once. Available photographic detail varies by location.
+
+The source raster is saved as `satellite-high.tif` beside the standard cache. The finished map and its generated configs have a `-high` suffix. Repeat the same command after an interruption to reuse completed subregions. Larger prints need more disk space and rendering memory. The downloader reports the planned dimensions and rejects mosaics over 500 megapixels before downloading imagery.
+
+To get just the satellite image for a saved boundary, use the downloader directly. Omit `--zoom` for automatic selection or specify it to choose the source level.
+
+```bash
+venv/bin/python scripts/download-satellite-image.py \
+  --geojson user/downloads/regions/edmonton-ab/area.geojson \
+  --quality high --width 24 --height 24 --dpi 300 \
+  --format png --output user/output/edmonton-imagery.png
+```
+
+The assembled satellite image carries the imagery credit at the bottom left. The GeoTIFF also stores it in the `ImageryCredit` tag. When publishing a framed map, keep the credit visible on or alongside the map as described in [Esri’s static map guidance](https://doc.esri.com/en/arcgis-online/latest/reference/static-maps.html).
 
 ### Generating All Color Schemes
 
