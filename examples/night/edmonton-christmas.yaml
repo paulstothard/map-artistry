@@ -13,7 +13,7 @@ map:
       power: 0.95
       colours: [warm_white, red, green, warm_white, blue, red, green, yellow, pink]
     exposure: 1.75
-    haze: 1.12
+    haze: 0.49
     led_kelvin: 4450
     saturation: 1.75
     district_metres: 1600
@@ -42,7 +42,6 @@ map:
         spacing: 6
         spread: 2.5
         power: 1.3
-  night_background_opacity: 0.10
   satellite: {alpha: 0.45}
 layers:
   water__Polygon:

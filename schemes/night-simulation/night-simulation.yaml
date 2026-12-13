@@ -13,6 +13,9 @@ map:
     variation: 1
     realism: false
     haze: 1
+    clouds: {coverage: 0, density: 1}
+    snow: {coverage: 0, road_clearing: 0.85, frozen_water: 0}
+    camera: {tilt: 0, heading: 0}
     spacing: 1
     led_kelvin: 4250
     saturation: 1
@@ -25,7 +28,7 @@ map:
       power: 1
       colours: [red, green, blue, yellow, purple, green, red]
     background: false
-  night_background_opacity: 0.10
+  night_background_opacity: 0.02
   background:
     fc: '#042134'
   satellite:

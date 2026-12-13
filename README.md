@@ -188,7 +188,7 @@ just schemes
 
 ### Night simulation
 
-`just build-night` simulates a straight-down night photograph. It uses mapped streetlights and infers additional sources along streets, near building entrances and in surface parking lots. Road class, lane count and local hour influence the number of vehicles. Light pools and camera bloom combine before exposure. The lighting eras and activity levels are artistic scenarios on the current street network.
+`just build-night` simulates a night photograph from directly above by default. You can tilt the camera for a view across the terrain. It uses mapped streetlights and infers additional sources along streets, near building entrances and in surface parking lots. Road class, lane count and local hour influence the number of vehicles. Light pools and camera bloom combine before exposure. The lighting eras and activity levels are artistic scenarios on the current street network.
 
 The relative brightness of side streets and major roads was tuned visually against [NASA’s Edmonton night photograph](https://eol.jsc.nasa.gov/SearchPhotos/photo.pl?frame=12432&mission=ISS026&roll=E) and [San Francisco Bay imagery](https://science.nasa.gov/earth/earth-observatory/san-francisco-region-at-night-82198/). Outside built-up areas the simulation infers fewer streetlights and less local traffic. The renderer runs entirely from map data.
 
@@ -206,9 +206,15 @@ The relative brightness of side streets and major roads was tuned visually again
 | --- | --- | --- |
 | [![Vancouver Harbour with bridges across dark water](examples/thumbnails/vancouver-bc-night-simulation-aerial.png)](examples/full/vancouver-bc-night-simulation-aerial.png) | [![Edmonton with different lighting at ring road interchanges](examples/thumbnails/edmonton-ab-night-simulation-aerial.png)](examples/full/edmonton-ab-night-simulation-aerial.png) | [![Warm lights beside the Bow River in Banff](examples/thumbnails/banff-ab-night-simulation-aerial.png)](examples/full/banff-ab-night-simulation-aerial.png) |
 
+**Winter flights over Edmonton.** The [Henday flight](examples/night/edmonton-flight.yaml) and [downtown view](examples/night/edmonton-downtown.yaml) use a digital elevation model to place buildings and lights on the terrain. The [winter view](examples/night/edmonton-winter.yaml) looks straight down across the city. All three use 2% background opacity and light haze. Snow and clouds can be adjusted separately.
+
+| Anthony Henday Drive from the air | Downtown across the river valley | Edmonton after snowfall |
+| --- | --- | --- |
+| [![Christmas lights on Anthony Henday Drive](examples/thumbnails/edmonton-ab-night-simulation-flight.png)](examples/full/edmonton-ab-night-simulation-flight.png) | [![Downtown Edmonton in winter](examples/thumbnails/edmonton-ab-night-simulation-downtown.png)](examples/full/edmonton-ab-night-simulation-downtown.png) | [![Edmonton from above with snow and scattered clouds](examples/thumbnails/edmonton-ab-night-simulation-winter.png)](examples/full/edmonton-ab-night-simulation-winter.png) |
+
 Imagery © Esri World Imagery and contributors. Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
 
-Explore [all 34 night simulations](EXAMPLES.md#night-simulation), including Vancouver, San Francisco, Cape Town, Banff and Edmonton traffic and time comparisons.
+Explore [all 37 night simulations](EXAMPLES.md#night-simulation), including Vancouver, San Francisco, Cape Town, Banff and Edmonton traffic and time comparisons.
 
 ```bash
 just build-night "Edmonton, AB"
@@ -258,7 +264,7 @@ The location overlay overrides the scheme. A file supplied with `--lighting` tak
 | `--lighting FILE` | Optional overlay for one build. The output filename includes the file stem. |
 | `--christmas` | Add strings of coloured lights to buildings and configured roads in any lighting era. Off by default. |
 | `--background` | Add a map beneath the lights using the existing region cache. Off by default. |
-| `--background-opacity` | Override the final map’s `map.night_background_opacity` from 0 to 1 (default 0.10). Lower values make the land and water darker. |
+| `--background-opacity` | Override the final map’s `map.night_background_opacity` from 0 to 1 (default 0.02). Lower values make the land and water darker. |
 | `--variation` | From 0 to 1.5 (default 1). Controls irregularities in inferred lamp spacing, fixture brightness, replacements, light pools and traffic. At 0, inferred lamps are regularly spaced and vehicles are placed independently without simulated queues. Known pole positions stay fixed. |
 | `--haze` | Atmospheric scattering from 0 to 5 (default 1). Above 5 km ground width, dense clusters of lights gradually gain a wider halo. The effect reaches full strength at 40 km and is independent of print DPI. Use 0 to turn off atmospheric glow. |
 | `--era` | `sodium_dominant`, `mixed_retrofit` (default) or `led_dominant`. Affects streetlights, parking, buildings, decorative lights and headlights. The mixed scenario uses recognised lamp types and `light:colour` tags where available. |
@@ -285,6 +291,22 @@ WORKSPACE_DIR=examples just build-night --center 53.531965,-113.51093 \
 
 From 17:00 until midnight, large stadiums and explicitly lit pitches can have white perimeter lights. The mixed and LED scenarios also add colour along large stadium rims, long lit road bridges over water and street-facing signs at mapped entertainment venues. The seed chooses a consistent hue for each installation. The renderer estimates both placement and colour without looking up individual landmarks or event schedules. Feature coverage varies, especially in older caches that lack airfield, tower or sports data.
 
+**Snow, clouds and camera angle.** These settings are independent and off by default. Add any of them to the usual night overlay or a file passed to `--lighting`. For a snowy overhead map with scattered clouds, use
+
+```yaml
+map:
+  night_simulation:
+    snow: {coverage: 0.88, road_clearing: 0.85, frozen_water: 0.24}
+    clouds: {coverage: 0.2, density: 0.9}
+    camera: {tilt: 0, heading: 0}
+```
+
+- Snow brightens the ground under nearby lights. Woods stay darker and roofs pick up snow. `coverage` sets the amount of snow, `road_clearing` controls how much is removed from pavement and `frozen_water` controls the snow response of inland water. Each ranges from 0 to 1. Ocean stays open.
+- Cloud `coverage` (0–1) controls how much of the sky tends to fill with clouds. `density` (0–2) changes how much light passes through them. To thin the same clouds, keep the seed and coverage fixed and lower density. Either value at zero disables clouds. The existing `haze` setting is independent.
+- For an angled view, try `camera: {tilt: 50, heading: 147}`. Tilt is measured from directly overhead (0–60°). Heading is clockwise from north (0–360°) and applies only when tilted. The camera fits inside the requested map area, so the visible footprint gets smaller at oblique angles. Increase the source span to include more surroundings.
+- The experimental angled view needs cached elevation data (`dem.tif` or the configured `map.dem` path) and local map data. Terrain, bridges, buildings and lamps share a depth buffer. Building heights and bridge profiles are estimated where necessary. The existing background, satellite and water settings still control the underlay.
+- Clouds and angled views compile small rendering kernels in a temporary folder using a C++17 compiler (`c++` on macOS or Linux). Overhead snow alone uses the usual Python dependencies.
+
 **Christmas lights.** Add `--christmas` to a night build, with or without `--background`. The simulation hangs strings near mapped entrances or along inferred street-facing walls. Some neighbours coordinate colours. At city scale, groups of bulbs merge into a single glow. The default palette favours red and green, with blue, gold and purple accents.
 
 To decorate about 70% of eligible, active buildings with three colours, set the following in the location overlay.
@@ -301,7 +323,7 @@ map:
 
 `coverage` ranges from 0 to 1 and `power` from 0 to 10. Repeat a colour to give it more weight. Buildings marked `lit=no` and landmarks with their own lighting rules are excluded. Christmas renders have a separate filename so you can keep both versions.
 
-For a string of lights along a road, add `christmas_colours` to its lighting rule. With `--christmas`, the [Edmonton preset](examples/night/edmonton.yaml) cycles through five colours one lamp at a time on each carriageway of Anthony Henday Drive. The sequence follows mapped and inferred poles across adjoining road segments. Ramps keep their usual lighting.
+For a string of lights along a road, add `christmas_colours` to its lighting rule. With `--christmas`, the [Edmonton preset](examples/night/edmonton.yaml) cycles through five colours one lamp at a time on each carriageway of Anthony Henday Drive. The sequence follows mapped and inferred poles across adjoining road segments. With `realism: true`, a mapped pole centred between two opposing motorway carriageways can illuminate both roads. Both lamps share the pole’s colour and split its power. Ramps keep their usual lighting.
 
 **Edmonton at Christmas.** The [Christmas preset](examples/night/edmonton-christmas.yaml) groups lamps along both sides of Anthony Henday Drive into five repeating colours at roughly 535 m intervals. About 12% of eligible buildings have short strings of lights. Zoom in on Riverbend to see how the strings follow individual façades.
 
@@ -358,7 +380,7 @@ Use the same `<location>-night-simulation-overlay.yaml` for lights and layers. T
 map:
   night_simulation:
     background: true
-  night_background_opacity: 0.10
+  night_background_opacity: 0.02
   satellite:
     alpha: 0.48
 layers:
@@ -368,7 +390,9 @@ layers:
     default: {fc: '#15304a', alpha: 1}
 ```
 
-The default satellite alpha of 0.48 and overall opacity of 0.10 give the imagery about 5% weight. Set `map.terrain.visible` to `true` for elevation colours with a cached DEM. An opaque ocean fill hides the satellite image beneath it. After haze and optical blur, open water retains the configured background colour. Mapped bridge decks can still carry lights.
+With the background enabled, the default satellite alpha of 0.48 and overall opacity of 0.02 give the imagery about 1% weight. For more visible terrain, raise `map.night_background_opacity` to 0.10. Haze, clouds and snow have separate controls.
+
+Set `map.terrain.visible` to `true` for elevation colours with a cached DEM. An opaque ocean fill hides the satellite image beneath it. After haze and optical blur, open water retains the configured background colour. Mapped bridge decks can still carry lights.
 
 Set `map.night_simulation.realism: true` for patchy haze, mild lens falloff and grain. Nearby blocks share lighting variations, and cached woodland can shade lamps. Traffic and inferred street lighting thin out between settlements. Mapped lamps and roads explicitly tagged as lit keep their lighting.
 
@@ -393,6 +417,9 @@ For lights alone, the renderer requests missing OSM features through OSMnx when 
 ```bash
 ./generate-example-maps.sh --night
 ./generate-example-maps.sh --night --view aerial --force
+./generate-example-maps.sh --night --view flight --force
+./generate-example-maps.sh --night --view downtown --force
+./generate-example-maps.sh --night --view winter --force
 ./generate-example-maps.sh --night --city edmonton --view city --force
 ./generate-example-maps.sh --night --city vancouver --era led_dominant --force
 ./generate-example-maps.sh --night --city banff --osm-file alberta-latest.osm.pbf --force

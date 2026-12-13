@@ -6,6 +6,9 @@ edmonton:
   views:
     aerial: {lighting: edmonton-aerial.yaml}
     christmas: {lighting: edmonton-christmas.yaml}
+    flight: {lighting: edmonton-flight.yaml, height: 14}
+    winter: {lighting: edmonton-winter.yaml, height: 22.5}
+    downtown: {lighting: edmonton-downtown.yaml, height: 15}
     christmas-detail:
       lighting: edmonton-christmas.yaml
       center: "53.493,-113.581"

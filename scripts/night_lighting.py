@@ -42,6 +42,25 @@ class ChristmasLighting:
 
 
 @dataclass(frozen=True)
+class Snow:
+    coverage: float = 0
+    road_clearing: float = 0.85
+    frozen_water: float = 0
+
+
+@dataclass(frozen=True)
+class Clouds:
+    coverage: float = 0
+    density: float = 1
+
+
+@dataclass(frozen=True)
+class Camera:
+    tilt: float = 0
+    heading: float = 0
+
+
+@dataclass(frozen=True)
 class Lighting:
     saturation: float = 1
     district_metres: float = 610
@@ -49,6 +68,9 @@ class Lighting:
     landmarks: tuple[LandmarkLighting, ...] = ()
     christmas: ChristmasLighting = ChristmasLighting()
     realism: bool = False
+    snow: Snow = Snow()
+    clouds: Clouds = Clouds()
+    camera: Camera = Camera()
 
 
 def read_lighting(path: Path, colours):
@@ -79,10 +101,27 @@ def parse_lighting(data, colours):
         return value
 
     check_keys(
-        data, ["saturation", "district_metres", "roads", "landmarks", "christmas", "realism"]
+        data,
+        [
+            "saturation",
+            "district_metres",
+            "roads",
+            "landmarks",
+            "christmas",
+            "realism",
+            "snow",
+            "clouds",
+            "camera",
+        ],
     )
     if type(data.get("realism", False)) is not bool:
         raise ValueError("realism must be true or false")
+    snow = data.get("snow", {})
+    clouds = data.get("clouds", {})
+    camera = data.get("camera", {})
+    check_keys(snow, ["coverage", "road_clearing", "frozen_water"])
+    check_keys(clouds, ["coverage", "density"])
+    check_keys(camera, ["tilt", "heading"])
     christmas = data.get("christmas", {})
     check_keys(christmas, ["coverage", "power", "colours"])
     defaults = ChristmasLighting()
@@ -180,6 +219,13 @@ def parse_lighting(data, colours):
         tuple(landmarks),
         decorations,
         data.get("realism", False),
+        Snow(
+            number(snow, "coverage", 0, 0, 1),
+            number(snow, "road_clearing", 0.85, 0, 1),
+            number(snow, "frozen_water", 0, 0, 1),
+        ),
+        Clouds(number(clouds, "coverage", 0, 0, 1), number(clouds, "density", 1, 0, 2)),
+        Camera(number(camera, "tilt", 0, 0, 60), number(camera, "heading", 0, 0, 360)),
     )
 
 

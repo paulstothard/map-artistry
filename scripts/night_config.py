@@ -126,5 +126,9 @@ def configure(args, colours, *, build):
     rules = {k: v for k, v in night.items() if k not in options}
     rules["christmas"] = {k: v for k, v in night["christmas"].items() if k != "enabled"}
     args.lighting = parse_lighting(rules, colours)
+    # Geometry uses the local elevation file even when hillshading is off.
+    args.dem_path = Path(
+        settings.get("dem") or args.workspace / "downloads" / "regions" / args.location / "dem.tif"
+    )
     args.config_path = folder / f"{prefix}-final.yaml"
     return config

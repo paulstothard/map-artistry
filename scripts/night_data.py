@@ -215,7 +215,7 @@ def read_extract(path, bbox):
         roads = read("lines", "highway IS NOT NULL OR aeroway IN ('runway','taxiway')")
         areas = read(
             "multipolygons",
-            "building IS NOT NULL OR landuse IS NOT NULL OR natural = 'water' OR leisure IN ('stadium','pitch') OR "
+            "building IS NOT NULL OR landuse IS NOT NULL OR natural IN ('water','wood') OR leisure IN ('stadium','pitch') OR "
             + towers
             + " OR "
             + venues,
@@ -235,6 +235,7 @@ def read_extract(path, bbox):
         ),
         "building": areas[areas.building.notna()],
         "water": areas[areas.natural == "water"],
+        "natural": areas[areas.natural == "wood"],
         "landuse": areas[areas.landuse.notna()],
         "pois": pd.concat(
             [areas[areas.amenity.notna()], nodes[nodes.entrance.notna() | nodes.amenity.notna()]],

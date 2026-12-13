@@ -2,6 +2,7 @@
 """Simulate aerial night photography from discrete OpenStreetMap light sources."""
 
 import argparse
+from hashlib import sha256
 import re
 import subprocess
 from dataclasses import dataclass
@@ -19,6 +20,8 @@ from scipy.spatial import cKDTree
 import shapely
 import yaml
 
+from night_poles import median_arms, regular_distances
+from night_snow import reflected_sky, snow_cover
 from night_lanes import assign_lanes, pavement_shapes, separate_carriageways, taper_loss
 from night_roads import draw_vehicles, lane_marks, road_detail
 from night_background import render_background
@@ -110,6 +113,7 @@ class Lamps:
     legacy: bool | np.ndarray = False
     aim: np.ndarray | None = None
     christmas: tuple[np.ndarray, np.ndarray] | None = None
+    arms: tuple[np.ndarray, np.ndarray, np.ndarray] | None = None
 
 
 @dataclass
@@ -200,7 +204,33 @@ def fixtures(group, args):
         intensity *= np.where(group.legacy, 0.55, 1.0)
     # Very dim, partially obstructed lights occur even on mapped streets.
     intensity[random_values(keys, args.seed + 23) < amount * 0.065] *= 0.14
+    if group.christmas is not None and args.lighting.realism:
+        ix = group.christmas[0]
+        power = np.broadcast_to(group.power, intensity.shape)
+        intensity[ix] = power[ix] * (
+            1 + amount * (0.12 * district_power[ix] + 0.08 * fixture_power[ix])
+        )
     return Sources(xy, intensity[:, None] * color, group.axis)
+
+
+def street_sources(group, args):
+    """Split a median pole after choosing its colour. Conserve total energy."""
+    source = fixtures(group, args)
+    if group.arms is None:
+        return source, group.aim
+    ix, a, b = group.arms
+    xy = source.xy.copy()
+    aim = np.zeros_like(xy) if group.aim is None else group.aim.copy()
+    # The luminaire overhangs the median. The peak of its beam reaches
+    # farther, towards the lane centres on its own side of the divider.
+    xy[ix] += a * 0.27
+    aim[ix] = a * 0.60
+    source.rgb[ix] *= 0.5
+    return Sources(
+        np.vstack([xy, source.xy[ix] + b * 0.27]),
+        np.vstack([source.rgb, source.rgb[ix]]),
+        np.vstack([source.axis, source.axis[ix]]),
+    ), np.vstack([aim, b * 0.60])
 
 
 def prepare_roads(highways, driving_side="right"):
@@ -253,16 +283,20 @@ def street_string(lines, points, rule):
     length = shapely.length(lines)
     closed = shapely.is_closed(lines)
     longest = length.argmax()
-    if closed[longest]:
-        paired = closed & (shapely.hausdorff_distance(lines, lines[longest]) < 100)
-        chain[paired[chain]] = longest
+    # A crop can cut both loops into open arcs at different distances.
+    # Use the same station on the longer arc where they run alongside.
+    near = shapely.dwithin(lines, lines[longest], 85)[chain]
+    paired = np.flatnonzero(near & (chain != longest))
+    if len(paired):
+        a, b = lines[chain[paired]], np.repeat(lines[longest], len(paired))
+        heading_a = tangents(a, shapely.line_locate_point(a, points[paired]))
+        heading_b = tangents(b, shapely.line_locate_point(b, points[paired]))
+        same = shapely.dwithin(b, points[paired], 85) & (abs((heading_a * heading_b).sum(1)) > 0.94)
+        chain[paired[same]] = longest
     count = length / rule.christmas_spacing
     count[closed] = np.maximum(1, np.rint(count[closed] / len(palette))) * len(palette)
     position = shapely.line_locate_point(lines[chain], points, normalized=True) * count[chain]
-    # Concentrate the group's light near its centre so adjacent colours stay
-    # distinct after downsampling. The mean gain over one interval is ~1.
-    gain = 0.1 + 4 * np.sin(np.pi * position) ** 12
-    return palette[position.astype(int) % len(palette)] * gain[:, None]
+    return palette[position.astype(int) % len(palette)]
 
 
 def decorate_streets(roads, rules, sources, memberships):
@@ -369,6 +403,8 @@ def street_lights(highways, roads, args, detail=0, centres=None):
             aim,
         )
     ]
+    if args.lighting.realism and len(roads) and len(mapped):
+        sources[0].arms = median_arms(roads, mapped, index, axis)
     poles = shapely.STRtree(mapped)
     # Check development before merging so an urban section cannot light a
     # whole rural continuation of the same named road.
@@ -413,10 +449,23 @@ def street_lights(highways, roads, args, detail=0, centres=None):
         keys = pd.util.hash_array(shapely.to_wkb(lines))
         phase = random_values(keys, args.seed + 6)
         count = np.maximum(0, np.ceil(length / spacing - phase).astype(int))
+        # Fill motorway strings at regular intervals across adjacent way splits.
+        regular = np.zeros(len(lines), dtype=bool)
+        if kind == "motorway" and festive:
+            regular = np.array(
+                [i >= 0 and rules[i].christmas_spacing > 0 for i in strings], dtype=bool
+            )
+        intervals = {}
+        for i in np.flatnonzero(regular):
+            intervals[i] = regular_distances(lines[i], poles, spacing)
+            count[i] = len(intervals[i])
         rows, index = repeat_indices(count)
         distance = spacing * (index + phase[rows])
+        for i, values in intervals.items():
+            distance[rows == i] = values
         pole_key = keys[rows] ^ (index.astype(np.uint64) << 32)
         jitter = (random_values(pole_key, args.seed + 24) - 0.5) * 0.23 * spacing * args.variation
+        jitter[regular[rows]] = 0
         distance = np.clip(distance + jitter, 0, length[rows])
         points = shapely.line_interpolate_point(lines[rows], distance)
         # Some runs use a single verge, others alternate sides.
@@ -451,8 +500,13 @@ def street_lights(highways, roads, args, detail=0, centres=None):
                     along,
                     shapely.length(rows_on_road),
                 )
+        if regular.any():
+            fixed = regular[rows]
+            # Use a consistent shoulder rather than alternating sides.
+            side[fixed] = 1
         xy += direction[:, ::-1] * [1, -1] * side[:, None] * verge
         keep = random_values(pole_key, args.seed + 26) >= 0.043 * args.variation
+        keep[regular[rows]] = True
         keep[poles.query(shapely.points(xy), predicate="dwithin", distance=spacing * 0.68)[0]] = (
             False
         )
@@ -1139,6 +1193,8 @@ class Scene:
     pad: int
     centres: cKDTree | None = None
     water: np.ndarray | None = None
+    snow: np.ndarray | None = None
+    buildings: gpd.GeoDataFrame | None = None
 
 
 def prepare_scene(layers, bounds, args):
@@ -1211,7 +1267,11 @@ def prepare_scene(layers, bounds, args):
     water_reflectance = np.float32(0.035)
     surface(water[water.geom_type == "Polygon"].geometry.values, water_reflectance)
     water_mask = None
-    if (args.background or args.lighting.realism) and "ocean" in layers:
+    winter = args.lighting.snow
+    mask_water = (
+        args.background or args.lighting.realism or winter.coverage or args.lighting.camera.tilt
+    )
+    if mask_water and "ocean" in layers:
         surface(layers["ocean"].geometry.values, water_reflectance)
     road_width = roads.lane_count.to_numpy() * 1.7 + 1
     if detail:
@@ -1234,7 +1294,7 @@ def prepare_scene(layers, bounds, args):
         pavement_shapes(pavement, road_width),
         1.35 - 0.34 * detail,
     )
-    if args.lighting.realism:
+    if args.lighting.realism or winter.coverage or args.lighting.camera.tilt:
         # A narrow deck can miss every pixel centre across part of a river.
         # Rasterize its centreline too, without widening other roads.
         bridge = np.isin(tags(pavement, "bridge"), ["yes", "viaduct"])
@@ -1247,10 +1307,14 @@ def prepare_scene(layers, bounds, args):
         surface(shapely.buffer(paint, 0.13, quad_segs=2), 1.01 + 3.8 * strength)
         surface(paint, 1.01 + 3.8 * min(1, 0.21 / metres) * strength)
     surface(buildings.geometry.values, 0.085)
-    if args.background or args.lighting.realism:
+    if mask_water:
         # Take the mask after pavement and footprints so lights on bridges
         # and piers survive. Capture it before filtering the reflectance.
         water_mask = reflectance == water_reflectance
+    snow = None
+    if winter.coverage:
+        snow = snow_cover(layers, reflectance, water_mask, transform, metres, winter, args.seed)
+        reflectance += snow * np.float32(1.03 / 255)
     reflectance = gaussian_filter(reflectance, max(0.65, 0.22 / metres))
     grain = np.random.default_rng(args.seed % (1 << 64)).standard_normal(shape, dtype=np.float32)
     reflectance *= np.clip(1 + grain * (0.15 - 0.065 * detail), 0.35, 1.65)
@@ -1267,15 +1331,17 @@ def prepare_scene(layers, bounds, args):
         pad,
         centres,
         water_mask,
+        snow,
+        buildings if args.lighting.camera.tilt else None,
     )
 
 
-def render(scene, args):
+def render(scene, args, emitters=None):
     shape = scene.reflectance.shape
     metres, extent, pad = scene.metres, scene.extent, scene.pad
     traffic = vehicles(scene.roads, scene.highway, args, scene.centres)
     print(f"{args.era}, {args.hour:02d}h: {len(traffic[0].xy):,} vehicles", flush=True)
-    street = [fixtures(group, args) for group in scene.street + [scene.lots]]
+    street, aims = zip(*(street_sources(group, args) for group in scene.street + [scene.lots]))
     fixed, decorative = scene.accents
     detail = road_detail(metres)
     distant = traffic
@@ -1288,10 +1354,18 @@ def render(scene, args):
         other.append(scene.windows.christmas)
     if args.era != "sodium_dominant":
         other.append(decorative)
+    if emitters is not None:
+        # Retain the actual light positions before shifting their ground footprints.
+        for sources, height, on_road in (
+            (street, 12, True),
+            (traffic, 1, True),
+            (other[len(distant) :], 4.5, False),
+        ):
+            emitters.extend((s.xy, height, s.rgb, on_road) for s in sources)
     lamps = deposit(street, extent, shape, metres)
-    for source, group in zip(street, scene.street):
-        if group.aim is not None:
-            source.xy = source.xy + group.aim
+    for source, aim in zip(street, aims):
+        if aim is not None:
+            source.xy = source.xy + aim
     ground = ground_image(street, lamps, extent, shape, metres, 9, args)
     pools = blur(ground, max(0.5, (9 - 2 * args.variation - 2.0 * detail) / metres)) * (
         0.75 - 0.18 * detail
@@ -1304,8 +1378,10 @@ def render(scene, args):
     lamps += nearby
     del ground, nearby
     light = pools
-    light += blur(lamps, max(0.62, (0.68 - 0.44 * detail) / metres)) * 0.19
-    light += blur(lamps, 2.3) * 0.065
+    if emitters is None:
+        # A tilted camera projects these cores separately at the source height.
+        light += blur(lamps, max(0.62, (0.68 - 0.44 * detail) / metres)) * 0.19
+        light += blur(lamps, 2.3) * 0.065
     if args.haze:
         span = (shape[1] - 2 * pad) * metres
         glow = sky_glow(lamps, extent, metres, span, args)
@@ -1352,7 +1428,13 @@ def render(scene, args):
             random_values(keys, args.seed + 49),
             random_values(keys, args.seed + 50),
         )
-    light = light[pad:-pad, pad:-pad] * (210 * args.exposure)
+    # Oblique views resolve the luminous fixtures above the pavement.
+    # Reserve exposure for those cores, leaving only the dimmer pools here.
+    light = light[pad:-pad, pad:-pad] * ((86 if emitters is not None else 210) * args.exposure)
+    cover = scene.snow
+    if cover is not None:
+        cover = cover[pad:-pad, pad:-pad]
+        reflected_sky(light, cover, metres)
     if args.lighting.realism:
         # Local optical bloom depends on source radiance, never on land edges.
         highlights = light * (light / (light + 0.7))
@@ -1386,7 +1468,8 @@ def render(scene, args):
     if scene.water is not None:
         # Last pass after haze, lens blur and grain. Only the standard map's
         # water fill and camera black level should remain on open water.
-        light[scene.water[pad:-pad, pad:-pad]] = 0
+        water = scene.water[pad:-pad, pad:-pad]
+        light[water if cover is None else water & (cover == 0)] = 0
     light += [2, 4, 8]
     return Image.fromarray(np.clip(light, 0, 255).astype(np.uint8))
 
@@ -1499,6 +1582,8 @@ def add_background(lights, background, opacity):
 
 def load_scene(args, region_bounds=None):
     """Share the same framing and optional underlay across CLI and gallery builds."""
+    if args.lighting.camera.tilt and not args.dem_path.is_file():
+        raise ValueError(f"An angled night view needs a local DEM at {args.dem_path}")
     aspect = round(args.width * args.dpi) / round(args.height * args.dpi)
     layers, bounds = load_view(
         args.workspace,
@@ -1509,8 +1594,9 @@ def load_scene(args, region_bounds=None):
         aspect,
         args.osm_file,
         region_bounds,
-        local_only=args.background,
-        realism=args.lighting.realism,
+        local_only=args.background or bool(args.lighting.camera.tilt),
+        realism=args.lighting.realism
+        or bool(args.lighting.snow.coverage or args.lighting.camera.tilt),
     )
     if region_bounds is not None and (not len(layers["building"]) or not len(layers["highway"])):
         raise ValueError(f"Missing detailed OSM roads or buildings for {args.region}")
@@ -1521,11 +1607,20 @@ def load_scene(args, region_bounds=None):
 
 
 def render_view(scene, background, args):
-    image = render(scene, args)
+    tilted = args.lighting.camera.tilt > 0
+    emitters = [] if tilted else None
+    image = render(scene, args, emitters)
     if background is not None:
         image = add_background(image, background, args.background_opacity)
         if "Imagery" in background.info:
             image.info["Imagery"] = background.info["Imagery"]
+    clouds = args.lighting.clouds
+    if tilted or (clouds.coverage and clouds.density):
+        from night_aerial import photograph
+
+        result = photograph(scene, image, emitters, args)
+        result.info.update(image.info)
+        return result
     return image
 
 
@@ -1534,9 +1629,9 @@ def main():
     location = args.location
     try:
         scene, background = load_scene(args)
-    except (OSError, ValueError) as error:
+        image = render_view(scene, background, args)
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
         raise SystemExit(str(error)) from error
-    image = render_view(scene, background, args)
     output = (args.output_dir or args.workspace / "output") / f"{location}-night-simulation"
     output.mkdir(exist_ok=True, parents=True)
     span = "region" if args.span_km == "region" else f"{args.span_km:g}km"
@@ -1558,7 +1653,20 @@ def main():
         filename += f"-background{args.background_opacity:g}"
     if args.christmas:
         filename += "-christmas"
-    path = output / f"{filename}-{image.width}x{image.height}.png"
+    lighting = args.lighting
+    if lighting.camera.tilt:
+        filename += f"-tilt{lighting.camera.tilt:g}-az{lighting.camera.heading:g}"
+    if lighting.snow.coverage:
+        snow = lighting.snow
+        filename += f"-snow{snow.coverage:g}-{snow.road_clearing:g}-{snow.frozen_water:g}"
+    if lighting.clouds.coverage and lighting.clouds.density:
+        filename += f"-clouds{lighting.clouds.coverage:g}-{lighting.clouds.density:g}"
+    suffix = f"-{image.width}x{image.height}.png"
+    if len((filename + suffix).encode()) > 255:
+        # Long lighting preset names plus weather can exceed the filesystem limit.
+        digest = sha256(filename.encode()).hexdigest()[:16]
+        filename = filename.encode()[:210].decode(errors="ignore") + "-" + digest
+    path = output / (filename + suffix)
     save_image(image, path, args)
     print(path)
 
@@ -1575,7 +1683,12 @@ def save_image(image, path, args):
     meta.add_text(
         "Description",
         f"Simulated night lighting, {args.region}, {args.era}, {args.hour}:00 local time"
-        + (", Christmas lights" if args.christmas else ""),
+        + (", Christmas lights" if args.christmas else "")
+        + (", snow" if args.lighting.snow.coverage else "")
+        + (", clouds" if args.lighting.clouds.coverage and args.lighting.clouds.density else "")
+        + (
+            f", DEM tilt {args.lighting.camera.tilt:g} degrees" if args.lighting.camera.tilt else ""
+        ),
     )
     image.save(path, pnginfo=meta, dpi=(args.dpi, args.dpi))
 

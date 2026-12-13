@@ -6,10 +6,9 @@ map:
     span_km: 5.2
     era: sodium_dominant
     exposure: 2.65
-    haze: 1.65
+    haze: 0.49
     saturation: 1.42
   dem: null
-  night_background_opacity: 0.10
   satellite: {visible: true, alpha: 0.48}
 layers:
   water__Polygon:

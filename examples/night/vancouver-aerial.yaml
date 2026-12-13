@@ -4,10 +4,9 @@ map:
     realism: true
     span_km: region
     exposure: 2.4
-    haze: 1.25
+    haze: 0.49
     led_kelvin: 4200
     saturation: 1.80
-  night_background_opacity: 0.10
   satellite: {alpha: 0.48}
 layers:
   ocean:

@@ -4,7 +4,7 @@ The 400 px thumbnails link to 1200 px previews. The night simulations use 3600 p
 
 ## Night simulation
 
-These 34 simulated night photographs use map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Select a thumbnail for a larger image. The three lighting scenarios share the same streets, buildings, traffic, camera position and exposure in each row. They show how a change in lighting technology could look on the mapped street network.
+These 37 simulated night photographs use map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Select a thumbnail for a larger image. The three lighting scenarios share the same streets, buildings, traffic, camera position and exposure in each row. They show how a change in lighting technology could look on the mapped street network.
 
 The same lighting rules apply across cities. Look for pale green groups of older lamps and small evening accents on long lit bridges, stadium rims and entertainment venues. Colours are simulated unless supplied by a recognised streetlamp tag.
 
@@ -23,6 +23,14 @@ The [Christmas preset](examples/night/edmonton-christmas.yaml) gives Anthony Hen
 | Anthony Henday Drive · 29 km | Riverbend · 630 m |
 | --- | --- |
 | [![Five colours around Edmonton’s ring road](examples/thumbnails/edmonton-ab-night-simulation-christmas.png)](examples/full/edmonton-ab-night-simulation-christmas.png) | [![Short strings of Christmas lights along homes in Riverbend](examples/thumbnails/edmonton-ab-night-simulation-christmas-detail.png)](examples/full/edmonton-ab-night-simulation-christmas-detail.png) |
+
+### Winter flights over Edmonton
+
+The [Henday flight](examples/night/edmonton-flight.yaml) and [downtown view](examples/night/edmonton-downtown.yaml) use a digital elevation model to place buildings and lights on the terrain. The [winter view](examples/night/edmonton-winter.yaml) looks straight down across the city. All three use 2% background opacity and light haze. Snow and clouds can be adjusted separately.
+
+| Anthony Henday Drive from the air | Downtown across the river valley | Edmonton after snowfall |
+| --- | --- | --- |
+| [![Christmas lights on Anthony Henday Drive](examples/thumbnails/edmonton-ab-night-simulation-flight.png)](examples/full/edmonton-ab-night-simulation-flight.png) | [![Downtown Edmonton in winter](examples/thumbnails/edmonton-ab-night-simulation-downtown.png)](examples/full/edmonton-ab-night-simulation-downtown.png) | [![Edmonton from above with snow and scattered clouds](examples/thumbnails/edmonton-ab-night-simulation-winter.png)](examples/full/edmonton-ab-night-simulation-winter.png) |
 
 Imagery © Esri World Imagery and contributors. Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
 
