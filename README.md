@@ -332,7 +332,9 @@ just build --satellite-quality high --width 24 --height 24 --dpi 300 "Edmonton, 
 
 A 24-inch square print at 300 DPI needs 7,200 pixels per side. High quality chooses a source zoom from the map extent and print dimensions, allowing for the usual 2% inset on each edge. The downloader requests aligned subregions from [Esri World Imagery](https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer), assembles them on disk and reprojects the complete image once. Available photographic detail varies by location.
 
-The source raster is saved as `satellite-high.tif` beside the standard cache. The finished map and its generated configs have a `-high` suffix. Repeat the same command after an interruption to reuse completed subregions. Larger prints need more disk space and rendering memory. The downloader reports the planned dimensions and rejects mosaics over 500 megapixels before downloading imagery.
+The downloader fetches one subregion at a time, pausing three seconds between requests. It waits longer if the server asks it to. Repeat the same command after an interruption to reuse completed subregions.
+
+The source raster is saved as `satellite-high.tif` beside the standard cache. The finished map and its generated configs have a `-high` suffix. Larger prints need more disk space and rendering memory. The downloader reports the planned dimensions and rejects mosaics over 500 megapixels before downloading imagery.
 
 To get just the satellite image for a saved boundary, use the downloader directly. Omit `--zoom` for automatic selection or specify it to choose the source level.
 

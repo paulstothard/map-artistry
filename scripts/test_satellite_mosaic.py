@@ -4,13 +4,14 @@ from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 import mercantile
 import numpy as np
 from PIL import Image
 import rasterio
 import requests
+from urllib3.response import HTTPResponse
 
 import satellite_mosaic as satellite
 
@@ -56,7 +57,22 @@ class MosaicTests(unittest.TestCase):
         ]
         self.assertEqual(satellite.attribution(plan, data), "Imagery © Esri · Global · Local")
 
-    def test_resume_and_assemble(self):
+    @patch("satellite_mosaic.time.sleep")
+    def test_retry_delays(self, sleep):
+        with satellite.MosaicSession() as session:
+            retry = session.get_adapter(satellite.SERVICE).max_retries
+            response = HTTPResponse(status=429, headers={"Retry-After": "30"})
+            retry = retry.increment(method="GET", response=response)
+            retry.sleep(response)
+            response = HTTPResponse(status=503)
+            retry = retry.increment(method="GET", response=response)
+            retry.sleep(response)
+            retry = retry.increment(method="GET", response=response)
+            retry.sleep(response)
+        self.assertEqual(sleep.call_args_list, [call(30), call(4), call(8)])
+
+    @patch("satellite_mosaic.time.sleep")
+    def test_resume_and_assemble(self, sleep):
         # Four plain-colour exports. The only non-grey pixels should be the
         # single credit at lower left, never on the interior joins.
         b = mercantile.bounds(3008, 5279, 14)
@@ -96,7 +112,11 @@ class MosaicTests(unittest.TestCase):
             with self.assertRaises(requests.ConnectionError):
                 satellite.download_mosaic(plan, path, 100)
             self.assertFalse(path.exists())
+            sleep.assert_called_once_with(3)
+            sleep.reset_mock()
             satellite.download_mosaic(plan, path, 100)
+            self.assertEqual(sleep.call_args_list, [call(3), call(3)])
+            sleep.reset_mock()
             self.assertEqual(len(calls), 5)
             self.assertEqual(len(set(calls)), 4)
             self.assertEqual(calls.count(calls[0]), 1)
@@ -110,8 +130,10 @@ class MosaicTests(unittest.TestCase):
                 self.assertGreater(image[:, -45:, :200].max(), 200)
             satellite.download_mosaic(plan, path, 100)
             self.assertEqual(len(calls), 5)
+            sleep.assert_not_called()
             png = Path(d) / "satellite.png"
             satellite.download_mosaic(plan, png, 100, "png")
+            self.assertEqual(sleep.call_args_list, [call(3)] * 3)
             with Image.open(png) as result:
                 np.testing.assert_array_equal(np.asarray(result), image.transpose(1, 2, 0))
 

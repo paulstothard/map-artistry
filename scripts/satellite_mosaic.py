@@ -8,6 +8,7 @@ import math
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import textwrap
+import time
 
 from matplotlib import font_manager
 import mercantile
@@ -28,6 +29,7 @@ WORLD = 2 * math.pi * 6378137
 TILE = 256
 # Software guardrail for accidental oversized jobs, separate from service limits.
 MAX_PIXELS = 500_000_000
+EXPORT_INTERVAL = 3.0
 TIFF = dict(
     driver="GTiff",
     count=3,
@@ -37,6 +39,31 @@ TIFF = dict(
     blockysize=512,
     BIGTIFF="IF_SAFER",
 )
+
+
+class MosaicRetry(Retry):
+    """Space retries even when the first backoff would be zero."""
+
+    def sleep(self, response=None):
+        delay = self.get_retry_after(response) if response is not None else None
+        time.sleep(max(EXPORT_INTERVAL, self.get_backoff_time(), delay or 0))
+
+
+class MosaicSession(requests.Session):
+    """One sequential export stream per mosaic."""
+
+    def __init__(self):
+        super().__init__()
+        self.headers["User-Agent"] = "Map-Artistry/1.0 (static map)"
+        retry = MosaicRetry(total=3, backoff_factor=2, status_forcelist=(429, 500, 502, 503, 504))
+        self.mount("https://", HTTPAdapter(max_retries=retry))
+        self._started_exports = False
+
+    def export(self, params):
+        if self._started_exports:
+            time.sleep(EXPORT_INTERVAL)
+        self._started_exports = True
+        return self.get(SERVICE + "/export", params=params, timeout=(10, 120), stream=True)
 
 
 @dataclass(frozen=True)
@@ -156,9 +183,7 @@ def fetch_part(session, folder, z, part):
         f="image",
     )
     temp = path.with_suffix(".part")
-    with session.get(
-        SERVICE + "/export", params=params, timeout=(10, 120), stream=True
-    ) as response:
+    with session.export(params) as response:
         response.raise_for_status()
         if not response.headers.get("Content-Type", "").startswith("image/"):
             raise ValueError(f"Esri did not return imagery: {response.text[:250]}")
@@ -249,10 +274,7 @@ def download_mosaic(plan, output, dpi, fmt="geotiff"):
             if tags.get("MosaicKey") == plan.key and tags.get("CreditDPI") == str(dpi):
                 print(f"Reusing {output}\n{tags['ImageryCredit']}")
                 return
-    with requests.Session() as session:
-        session.headers["User-Agent"] = "Map-Artistry/1.0 (static map)"
-        retry = Retry(total=3, backoff_factor=1, status_forcelist=(429, 500, 502, 503, 504))
-        session.mount("https://", HTTPAdapter(max_retries=retry))
+    with MosaicSession() as session:
         service = get_json(session, SERVICE + "?f=json")
         if plan.zoom not in [level["level"] for level in service["tileInfo"]["lods"]]:
             raise ValueError(f"World Imagery does not offer zoom {plan.zoom}")
