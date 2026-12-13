@@ -243,7 +243,19 @@ def read_extract(path, bbox):
     }
 
 
-def load_view(workspace, location, region, center, span, aspect, osm_file=None, region_bounds=None):
+def load_view(
+    workspace,
+    location,
+    region,
+    center,
+    span,
+    aspect,
+    osm_file=None,
+    region_bounds=None,
+    *,
+    local_only=False,
+    realism=False,
+):
     """Return projected layers and west, south, east, north in metres."""
     base = Path(workspace) / "downloads" / "regions" / location
     area = base / "area.geojson"
@@ -261,6 +273,8 @@ def load_view(workspace, location, region, center, span, aspect, osm_file=None, 
         lat, lon = map(float, center.split(","))
     elif boundary is not None and {"center_lon", "center_lat"} <= set(boundary):
         lat, lon = boundary.center_lat.iloc[0], boundary.center_lon.iloc[0]
+    elif local_only:
+        raise ValueError("No cached centre for this region. Supply --center LAT,LON.")
     else:
         import osmnx as ox
 
@@ -308,10 +322,28 @@ def load_view(workspace, location, region, center, span, aspect, osm_file=None, 
                     path, columns=sorted(fields & COLUMNS), bbox=bbox, use_arrow=True
                 )
         enrich(layers, cache, polygon, bbox)
+    elif local_only:
+        raise ValueError(
+            "Night backgrounds need cached roads and buildings covering this view. "
+            "Use a smaller span, select another workspace or supply --osm-file."
+        )
     else:
         layers = download_layers(cache, box(*bbox))
 
-    for key in LAYERS:
+    # Optional context is local only, even when the roads came from a PBF.
+    if realism or local_only:
+        for key in ("natural", "ocean") if realism else ("ocean",):
+            path = folder / f"{key}.gpkg"
+            if path.is_file():
+                columns = (
+                    ["natural"]
+                    if key == "natural" and "natural" in pyogrio.read_info(path)["fields"]
+                    else []
+                )
+                layers[key] = pyogrio.read_dataframe(
+                    path, columns=columns, bbox=bbox, use_arrow=True
+                )
+    for key in dict.fromkeys([*LAYERS, *layers]):
         frame = layers.get(key, gpd.GeoDataFrame(geometry=[], crs=4326))
         frame = frame[frame.geometry.notna() & ~frame.geometry.is_empty].to_crs(crs)
         layers[key] = frame.explode(ignore_index=True)

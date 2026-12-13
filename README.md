@@ -200,7 +200,15 @@ The relative brightness of side streets and major roads was tuned visually again
 | --- | --- | --- |
 | [![Central Edmonton, sodium](examples/thumbnails/edmonton-ab-night-simulation-district-sodium.png)](examples/full/edmonton-ab-night-simulation-district-sodium.png) | [![Central Edmonton, mixed retrofit](examples/thumbnails/edmonton-ab-night-simulation-district-city.png)](examples/full/edmonton-ab-night-simulation-district-city.png) | [![Central Edmonton, LED](examples/thumbnails/edmonton-ab-night-simulation-district-led.png)](examples/full/edmonton-ab-night-simulation-district-led.png) |
 
-Explore [all 29 night simulations](EXAMPLES.md#night-simulation), including Vancouver, San Francisco, Cape Town, Banff and Edmonton traffic and time comparisons. Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
+**Night lights over satellite imagery.** A faint satellite layer brings out the land between the lights. The [Vancouver](examples/night/vancouver-aerial.yaml), [Edmonton](examples/night/edmonton-aerial.yaml) and [Banff](examples/night/banff-aerial.yaml) overlays use the same night scheme. Banff uses warm sodium lighting and sets `map.dem` to `null` so the mountain texture comes entirely from satellite imagery.
+
+| Vancouver Harbour | Edmonton and Anthony Henday Drive | Banff and the Bow River |
+| --- | --- | --- |
+| [![Vancouver Harbour with bridges across dark water](examples/thumbnails/vancouver-bc-night-simulation-aerial.png)](examples/full/vancouver-bc-night-simulation-aerial.png) | [![Edmonton with different lighting at ring road interchanges](examples/thumbnails/edmonton-ab-night-simulation-aerial.png)](examples/full/edmonton-ab-night-simulation-aerial.png) | [![Warm lights beside the Bow River in Banff](examples/thumbnails/banff-ab-night-simulation-aerial.png)](examples/full/banff-ab-night-simulation-aerial.png) |
+
+Imagery © Esri World Imagery and contributors. Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
+
+Explore [all 34 night simulations](EXAMPLES.md#night-simulation), including Vancouver, San Francisco, Cape Town, Banff and Edmonton traffic and time comparisons.
 
 ```bash
 just build-night "Edmonton, AB"
@@ -215,11 +223,42 @@ just build-night --center 53.536,-113.502 --span-km 14 --era sodium_dominant "Ed
 just build-night --center 53.532,-113.509 --span-km 1.4 --width 8 --height 5 --traffic 0.15 "Edmonton, AB"
 ```
 
+**Night configuration.** Use the usual workspace overlay for repeat builds. The [night simulation scheme](schemes/night-simulation/night-simulation.yaml) supplies the defaults. Edit `configs/<location>-night-simulation-overlay.yaml` in your workspace. The matching `-base.yaml` and `-final.yaml` files show the generated defaults and the effective settings for the latest build. The illustrated `night` colour scheme has its own files.
+
+For example, put this in `examples/configs/edmonton-ab-night-simulation-overlay.yaml` to use the whole cached region and brighten Anthony Henday Drive and its ramps.
+
+```yaml
+map:
+  night_simulation:
+    span_km: region
+    exposure: 2.5
+    led_kelvin: 4750
+    saturation: 1.7
+    district_metres: 1600
+    roads:
+      - names: [Anthony Henday Drive, Anthony Henday Drive NW]
+        power: 3.2
+        ramp_power: 5
+        ramp_colours: [orange, warm_white, white, yellow, cool_white]
+        colour: orange
+        christmas_colours: [red, green, yellow, blue, pink]
+```
+
+Then run `WORKSPACE_DIR=examples just build-night "Edmonton, AB"`. Add `--christmas` for one render or set `christmas.enabled` under `map.night_simulation` to keep it on. The [Edmonton overlay](examples/night/edmonton.yaml) includes landmark and neighbourhood lighting as well. You can also use it for a single build with `--lighting examples/night/edmonton.yaml`.
+
+The location overlay overrides the scheme. A file supplied with `--lighting` takes precedence over the location overlay, followed by any options you explicitly pass. Mappings merge recursively and lists such as `roads` and `landmarks` replace the entire list. Earlier flat lighting files still work with `--lighting`.
+
+<details>
+<summary>Night command options</summary>
+
 | Option | Effect |
 | --- | --- |
 | `--span-km` | Ground width in kilometres (default 16). Use `region` with a cached standard boundary to match its framing and 2% inset. |
 | `--center LAT,LON` | Centre a numeric span on a specific location. |
-| `--lighting FILE` | Optional YAML file for colour saturation, neighbourhood lighting patterns, named roads and landmarks. The output filename includes the preset name. |
+| `--lighting FILE` | Optional overlay for one build. The output filename includes the file stem. |
+| `--christmas` | Add strings of coloured lights to buildings and configured roads in any lighting era. Off by default. |
+| `--background` | Add a map beneath the lights using the existing region cache. Off by default. |
+| `--background-opacity` | Override the final map’s `map.night_background_opacity` from 0 to 1 (default 0.10). Lower values make the land and water darker. |
 | `--variation` | From 0 to 1.5 (default 1). Controls irregularities in inferred lamp spacing, fixture brightness, replacements, light pools and traffic. At 0, inferred lamps are regularly spaced and vehicles are placed independently without simulated queues. Known pole positions stay fixed. |
 | `--haze` | Atmospheric scattering from 0 to 5 (default 1). Above 5 km ground width, dense clusters of lights gradually gain a wider halo. The effect reaches full strength at 40 km and is independent of print DPI. Use 0 to turn off atmospheric glow. |
 | `--era` | `sodium_dominant`, `mixed_retrofit` (default) or `led_dominant`. Affects streetlights, parking, buildings, decorative lights and headlights. The mixed scenario uses recognised lamp types and `light:colour` tags where available. |
@@ -228,6 +267,8 @@ just build-night --center 53.532,-113.509 --span-km 1.4 --width 8 --height 5 --t
 | `--driving-side` | Use `right` (default) or `left` for roads without an OSM `driving_side` tag. |
 | `--seed`, `--exposure` | Random seed (42) and camera exposure multiplier (1). Keep both fixed for comparisons. |
 | `--width`, `--height`, `--dpi` | Print dimensions in inches and resolution (12 × 12 at 200 DPI). Changing DPI preserves distances between lights. |
+
+</details>
 
 **Traffic lanes.** Vehicles follow OSM one-way directions and stay on the selected driving side on two-way roads. The renderer reads `lanes`, `lanes:forward` and `lanes:backward`. It can also count entries in `turn:lanes` tags. If counts are missing, it estimates lanes from road width or road class. Shared centre turn lanes and ambiguous middle lanes stay clear of through traffic. On a single shared lane, vehicles travel in one direction per segment.
 
@@ -244,6 +285,43 @@ WORKSPACE_DIR=examples just build-night --center 53.531965,-113.51093 \
 
 From 17:00 until midnight, large stadiums and explicitly lit pitches can have white perimeter lights. The mixed and LED scenarios also add colour along large stadium rims, long lit road bridges over water and street-facing signs at mapped entertainment venues. The seed chooses a consistent hue for each installation. The renderer estimates both placement and colour without looking up individual landmarks or event schedules. Feature coverage varies, especially in older caches that lack airfield, tower or sports data.
 
+**Christmas lights.** Add `--christmas` to a night build, with or without `--background`. The simulation hangs strings near mapped entrances or along inferred street-facing walls. Some neighbours coordinate colours. At city scale, groups of bulbs merge into a single glow. The default palette favours red and green, with blue, gold and purple accents.
+
+To decorate about 70% of eligible, active buildings with three colours, set the following in the location overlay.
+
+```yaml
+map:
+  night_simulation:
+    christmas:
+      enabled: true
+      coverage: 0.7
+      power: 1
+      colours: [red, green, warm_white]
+```
+
+`coverage` ranges from 0 to 1 and `power` from 0 to 10. Repeat a colour to give it more weight. Buildings marked `lit=no` and landmarks with their own lighting rules are excluded. Christmas renders have a separate filename so you can keep both versions.
+
+For a string of lights along a road, add `christmas_colours` to its lighting rule. With `--christmas`, the [Edmonton preset](examples/night/edmonton.yaml) cycles through five colours one lamp at a time on each carriageway of Anthony Henday Drive. The sequence follows mapped and inferred poles across adjoining road segments. Ramps keep their usual lighting.
+
+**Edmonton at Christmas.** The [Christmas preset](examples/night/edmonton-christmas.yaml) groups lamps along both sides of Anthony Henday Drive into five repeating colours at roughly 535 m intervals. About 12% of eligible buildings have short strings of lights. Zoom in on Riverbend to see how the strings follow individual façades.
+
+| Anthony Henday Drive · 29 km | Riverbend · 630 m |
+| --- | --- |
+| [![Five colours around Edmonton’s ring road](examples/thumbnails/edmonton-ab-night-simulation-christmas.png)](examples/full/edmonton-ab-night-simulation-christmas.png) | [![Short strings of Christmas lights along homes in Riverbend](examples/thumbnails/edmonton-ab-night-simulation-christmas-detail.png)](examples/full/edmonton-ab-night-simulation-christmas-detail.png) |
+
+Imagery © Esri World Imagery and contributors. Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
+
+To render both views using the cached Edmonton data, run
+
+```bash
+./generate-example-maps.sh --night --view christmas --force
+./generate-example-maps.sh --night --view christmas-detail --force
+```
+
+In a copy of the preset, set `christmas.coverage` to `0` to decorate just the ring road. To keep the neighbourhood displays and use ordinary street lighting, replace the `roads` list with `roads: []`.
+
+Omit `christmas_spacing` for individual bulbs. The sequence starts on each continuous carriageway in the view. The usual `power`, `ramp_power` and `colour` settings apply even with Christmas mode off.
+
 **Named roads and interchanges.** The optional [Edmonton preset](examples/night/edmonton.yaml) gives Anthony Henday Drive a warm ring of lights with brighter ramps. To reproduce the 3600 px version using the cached examples workspace, run
 
 ```bash
@@ -253,6 +331,8 @@ WORKSPACE_DIR=examples just build-night --span-km region --exposure 2.5 \
 ```
 
 Copy the YAML file to apply the same approach elsewhere. Each entry under `roads` matches complete OSM road names in `names`, ignoring case. List spelling and directional variants separately. `power` multiplies streetlamp output. Optional `ramp_power` follows connected link roads through an interchange, including unnamed ramps. It skips roads tagged `lit=no` and leaves traffic density unchanged. In the mixed scenario, `colour` sets the inferred lamp colour while preserving mapped colours and known lamp types.
+
+With `ramp_colours`, the seed picks a common colour for the connected ramps near each major crossing. Divided carriageways at the same junction share a theme. Ramps without a nearby crossing use the main road colour. These themes are estimates.
 
 `saturation` adjusts the whole photograph (default 1). `district_metres` controls how far similar lighting technologies tend to cluster (default 610 m). Larger values suggest neighbourhoods upgraded together. The simulation does not infer construction dates.
 
@@ -270,6 +350,34 @@ WORKSPACE_DIR=examples just build-night --lighting examples/night/edmonton.yaml 
   --width 12 --height 9 --dpi 180 "Edmonton, AB"
 ```
 
+**Night backgrounds.** Add `--background --span-km region` to use the standard map framing. The [night simulation scheme](schemes/night-simulation/night-simulation.yaml) controls satellite imagery, shaded terrain, ocean and inland water separately. The standard map renderer draws these layers first. The simulation then adds the lights. For a close-up, the renderer uses the same geographic bounds as the lights. Detail depends on the resolution of the cached imagery and DEM.
+
+Use the same `<location>-night-simulation-overlay.yaml` for lights and layers. This example keeps the underlay subtle and adjusts the ocean independently of inland water. Use the layer keys in the generated base file, which can include geometry suffixes such as `water__Polygon`. Keep frames and info panels off for alignment.
+
+```yaml
+map:
+  night_simulation:
+    background: true
+  night_background_opacity: 0.10
+  satellite:
+    alpha: 0.48
+layers:
+  ocean:
+    default: {fc: '#112339', alpha: 1}
+  water__Polygon:
+    default: {fc: '#15304a', alpha: 1}
+```
+
+The default satellite alpha of 0.48 and overall opacity of 0.10 give the imagery about 5% weight. Set `map.terrain.visible` to `true` for elevation colours with a cached DEM. An opaque ocean fill hides the satellite image beneath it. After haze and optical blur, open water retains the configured background colour. Mapped bridge decks can still carry lights.
+
+Set `map.night_simulation.realism: true` for patchy haze, mild lens falloff and grain. Nearby blocks share lighting variations, and cached woodland can shade lamps. Traffic and inferred street lighting thin out between settlements. Mapped lamps and roads explicitly tagged as lit keep their lighting.
+
+Large retail and industrial buildings can have bright clusters along their frontages. Parking lights follow the orientation of each lot, and lots without explicit lighting tags dim late at night. These estimates use the same rules in every city. Realism is off by default.
+
+Existing `<location>-night-background-overlay.yaml` files are read before the location overlay.
+
+Background mode uses local data only. It needs the saved region boundary, cached satellite imagery or a DEM, and detailed roads and buildings from the cache or `--osm-file`. It uses the water and ocean GeoPackages when available.
+
 **Data sources.** The renderer checks the region cache for detailed OSM GeoPackages. Where available, it recovers entrance, parking and lighting tags from the matching original OSMnx responses. It reports source coverage and inferred light counts before rendering. Missing entrances are estimated from roads and service lanes. Regions with only Natural Earth layers need detailed OSM data for a night view.
 
 For an offline build, provide a local OpenStreetMap extract covering the view and a small surrounding margin. Use coordinates or a cached centre to avoid geocoding. The reader accepts OSM XML and regional `.osm.pbf` files such as [Geofabrik downloads](https://download.geofabrik.de/).
@@ -278,12 +386,13 @@ For an offline build, provide a local OpenStreetMap extract covering the view an
 just build-night --osm-file alberta-latest.osm.pbf --center 53.536,-113.502 --span-km 14 "Edmonton, AB"
 ```
 
-Without a local extract or adequate region cache, the renderer requests OSM features through OSMnx and caches responses in `$WORKSPACE_DIR/cache/night-simulation/`. PNGs go to `$WORKSPACE_DIR/output/<location>-night-simulation/` or the corresponding subfolder under `--output-dir`.
+For lights alone, the renderer requests missing OSM features through OSMnx when no local extract or adequate region cache is available. It caches responses in `$WORKSPACE_DIR/cache/night-simulation/`. PNGs go to `$WORKSPACE_DIR/output/<location>-night-simulation/` or the corresponding subfolder under `--output-dir`.
 
-**Rebuilding the gallery.** The night gallery uses the `examples/` workspace. It saves 3600 px wide originals in `examples/output/`, 1200 px previews in `examples/full/` and 400 px thumbnails in `examples/thumbnails/`. Existing preview pairs are skipped. Use `--force` to regenerate them from source data.
+**Rebuilding the gallery.** The night gallery uses the `examples/` workspace. The same location overlays apply when rebuilding. [Gallery views](examples/night/gallery.yaml) specify framing and exposure for each comparison. Each comparison also sets its lighting era and the value being compared. It saves originals in `examples/output/` (3600 px wide, or 1800 px for the Christmas detail), 1200 px previews in `examples/full/` and 400 px thumbnails in `examples/thumbnails/`. Existing preview pairs are skipped. Use `--force` to regenerate them from source data.
 
 ```bash
 ./generate-example-maps.sh --night
+./generate-example-maps.sh --night --view aerial --force
 ./generate-example-maps.sh --night --city edmonton --view city --force
 ./generate-example-maps.sh --night --city vancouver --era led_dominant --force
 ./generate-example-maps.sh --night --city banff --osm-file alberta-latest.osm.pbf --force

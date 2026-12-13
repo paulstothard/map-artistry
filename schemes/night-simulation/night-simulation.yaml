@@ -1,0 +1,81 @@
+# Defaults for build-night. The standard renderer draws the optional underlay.
+map:
+  scheme: night-simulation
+  night_simulation:
+    center: null
+    span_km: 16
+    era: mixed_retrofit
+    hour: 21
+    traffic: 1
+    driving_side: right
+    seed: 42
+    exposure: 1
+    variation: 1
+    realism: false
+    haze: 1
+    spacing: 1
+    led_kelvin: 4250
+    saturation: 1
+    district_metres: 610
+    roads: []
+    landmarks: []
+    christmas:
+      enabled: false
+      coverage: 0.7
+      power: 1
+      colours: [red, green, blue, yellow, purple, green, red]
+    background: false
+  night_background_opacity: 0.10
+  background:
+    fc: '#042134'
+  satellite:
+    visible: true
+    alpha: 0.48
+  hillshade:
+    altitude: 34
+    azimuths: [315, 45, 270, 90]
+    weights: [1.3, 1.0, 0.7, 0.7]
+    vert_exag: 1.4
+    alpha: 0
+    unsharp_radius: 0.6
+    unsharp_amount: 0.2
+    tone:
+      clip_low: 0.18
+      clip_high: 0.97
+      contrast: 1.55
+      gamma: 0.92
+      ambient: 0.1
+    multiscale:
+      enabled: true
+      scales:
+        - {sigma: 6.5, weight: 0.58}
+        - {sigma: 1.4, weight: 0.42}
+  water_hillshade:
+    blur_sigma: 12
+    contrast: 1.65
+    bias: 0
+  terrain:
+    visible: false
+    alpha: 0.51
+    percentiles: [2, 98]
+    blend_mode: soft_light
+    shade_strength: 0.87
+    colors: ['#04182a', '#0b3346', '#114453', '#1d5965', '#37818d', '#619ba8']
+
+# Opaque within the underlay so daytime satellite seams do not show through.
+# night_background_opacity controls its contribution to the photograph.
+ocean:
+  visible: true
+  geometry_visibility: {Polygon: true, MultiPolygon: true}
+  fc: '#112339'
+  alpha: 1
+  zorder: 4
+  ew: 0
+
+water:
+  visible: true
+  geometry_visibility: {Polygon: true, MultiPolygon: true}
+  fc: '#15304a'
+  alpha: 1
+  zorder: 4
+  ew: 0

@@ -1,12 +1,30 @@
 # map-artistry Examples
 
-The 400 px thumbnails link to 1200 px previews. The night simulations use 3600 px wide originals.
+The 400 px thumbnails link to 1200 px previews. The night simulations use 3600 px wide originals, except for the 1800 px Riverbend detail.
 
 ## Night simulation
 
-These 29 simulated night photographs use map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Select a thumbnail for a larger image. The three lighting scenarios share the same streets, buildings, traffic, camera position and exposure in each row. They show how a change in lighting technology could look on the mapped street network.
+These 34 simulated night photographs use map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Select a thumbnail for a larger image. The three lighting scenarios share the same streets, buildings, traffic, camera position and exposure in each row. They show how a change in lighting technology could look on the mapped street network.
 
 The same lighting rules apply across cities. Look for pale green groups of older lamps and small evening accents on long lit bridges, stadium rims and entertainment venues. Colours are simulated unless supplied by a recognised streetlamp tag.
+
+### Night lights over satellite imagery
+
+| Vancouver Harbour | Edmonton and Anthony Henday Drive | Banff and the Bow River |
+| --- | --- | --- |
+| [![Vancouver Harbour with bridges across dark water](examples/thumbnails/vancouver-bc-night-simulation-aerial.png)](examples/full/vancouver-bc-night-simulation-aerial.png) | [![Edmonton with different lighting at ring road interchanges](examples/thumbnails/edmonton-ab-night-simulation-aerial.png)](examples/full/edmonton-ab-night-simulation-aerial.png) | [![Warm lights beside the Bow River in Banff](examples/thumbnails/banff-ab-night-simulation-aerial.png)](examples/full/banff-ab-night-simulation-aerial.png) |
+
+Imagery © Esri World Imagery and contributors. Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
+
+### Edmonton at Christmas
+
+The [Christmas preset](examples/night/edmonton-christmas.yaml) gives Anthony Henday Drive a repeating five-colour sequence. Short strings decorate about 12% of eligible buildings. The Riverbend view shows the same lighting at street scale.
+
+| Anthony Henday Drive · 29 km | Riverbend · 630 m |
+| --- | --- |
+| [![Five colours around Edmonton’s ring road](examples/thumbnails/edmonton-ab-night-simulation-christmas.png)](examples/full/edmonton-ab-night-simulation-christmas.png) | [![Short strings of Christmas lights along homes in Riverbend](examples/thumbnails/edmonton-ab-night-simulation-christmas-detail.png)](examples/full/edmonton-ab-night-simulation-christmas-detail.png) |
+
+Imagery © Esri World Imagery and contributors. Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
 
 ### Whole cities
 

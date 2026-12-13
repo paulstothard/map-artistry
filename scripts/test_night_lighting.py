@@ -16,6 +16,7 @@ from night_simulation import (
     parse_args,
     prepare_roads,
     street_lights,
+    street_string,
 )
 
 
@@ -105,6 +106,17 @@ class RoadLightingTests(unittest.TestCase):
         power, _, _ = road_lighting(self.roads, [RoadLighting(("ring road",), 4)])
         np.testing.assert_array_equal(power, [4, 1, 1, 1, 1, 1, 1])
 
+    def test_interchange_colours_apply_to_connected_ramps_only(self):
+        self.roads.loc[6, "kind"] = "primary"
+        self.roads.loc[6, "geometry"] = LineString([(200, -100), (200, 100)])
+        rule = RoadLighting(self.rule.names, 3, 5, "orange", ramp_colours=("white", "yellow"))
+        _, colour, _ = road_lighting(self.roads, [rule])
+        self.assertIn(colour[2], rule.ramp_colours)
+        self.assertEqual(colour[2], colour[3])
+        self.assertEqual(list(colour[4:]), ["", "", ""])
+        _, reverse, _ = road_lighting(self.roads.iloc[::-1], [rule])
+        np.testing.assert_array_equal(colour, reverse[::-1])
+
     def test_mapped_technology_and_unrelated_street(self):
         lamps = gpd.GeoDataFrame(
             {"highway": "street_lamp", "lamp_type": ["led", "", ""]},
@@ -118,6 +130,63 @@ class RoadLightingTests(unittest.TestCase):
         self.assertGreater(adjusted.rgb[1, 0], adjusted.rgb[1, 2] * 10)
         np.testing.assert_array_equal(adjusted.rgb[2], default.rgb[2])
 
+    def test_christmas_sequence_spans_names_and_mapped_poles(self):
+        palette = ("red", "green", "blue")
+        rule = RoadLighting(self.rule.names, 3, 5, "orange", palette)
+        self.args.lighting = Lighting(roads=(rule,))
+        self.args.variation = 0
+        lamps = gpd.GeoDataFrame(
+            {"highway": "street_lamp", "lamp_type": ["led"] * 4},
+            geometry=[Point(270, 4), Point(32, 18), Point(250, 15), Point(80, 60)],
+            crs=32612,
+        )
+        plain = street_lights(lamps, self.roads, self.args)
+        self.assertTrue(all(g.christmas is None for g in plain))
+        self.args.christmas = True
+        festive = street_lights(lamps, self.roads, self.args)
+        # A median lamp joins the string. A ramp and a similarly named
+        # residential street retain their normal lighting.
+        np.testing.assert_array_equal(festive[0].christmas[0], [0, 1])
+        for original, decorated in zip(plain, festive):
+            np.testing.assert_array_equal(original.xy, decorated.xy)
+        samples = []
+        for group in festive:
+            if group.christmas is not None:
+                ix, _ = group.christmas
+                rgb = fixtures(group, self.args).rgb[ix] / group.power[ix, None]
+                samples.extend(zip(group.xy[ix, 0], rgb))
+        self.assertGreater(len(samples), 3)
+        for n, (_, rgb) in enumerate(sorted(samples)):
+            np.testing.assert_allclose(rgb, LIGHT_COLOURS[palette[n % 3]])
+
+    def test_grouped_carriageways_share_a_colour(self):
+        rule = RoadLighting(("ring",), christmas_colours=("red", "green"), christmas_spacing=100)
+        lines = np.array([box(0, 0, 400, 400).exterior, box(10, 10, 390, 390).exterior.reverse()])
+        points = np.array([Point(x, y) for x in (50, 150) for y in (0, 10)])
+        rgb = street_string(lines, points, rule)
+        np.testing.assert_allclose(rgb[::2], rgb[1::2])
+        self.assertNotEqual(rgb[0].argmax(), rgb[2].argmax())
+
+    def test_christmas_skips_unlit_ways_named_links_and_other_rules(self):
+        roads = self.roads.copy()
+        roads.loc[1, "lighting"] = "no"
+        roads.loc[2, "street"] = "Ring Road"
+        lamps = gpd.GeoDataFrame(
+            {"highway": ["street_lamp"] * 4},
+            geometry=[Point(20, 4), Point(260, 0), Point(250, 15), Point(80, 60)],
+            crs=32612,
+        )
+        self.args.christmas = True
+        self.args.lighting = Lighting(
+            roads=(
+                RoadLighting(self.rule.names, christmas_colours=("blue",)),
+                RoadLighting(("ring road west",), colour="orange"),
+            )
+        )
+        groups = street_lights(lamps, roads, self.args)
+        np.testing.assert_array_equal(groups[0].christmas[0], [0])
+        self.assertEqual(groups[0].colour[3], "orange")
+
     def test_read_preset(self):
         with TemporaryDirectory() as temp:
             path = Path(temp) / "preset.yaml"
@@ -125,8 +194,18 @@ class RoadLightingTests(unittest.TestCase):
                 "roads: [{names: [Ring Road, Ring Road NW], power: 3, ramp_power: 5, colour: orange}]"
             )
             self.assertEqual(read_lighting(path, LIGHT_COLOURS), Lighting(roads=(self.rule,)))
+            path.write_text(
+                "roads: [{names: [Ring], christmas_colours: [red, green], christmas_spacing: 500}]"
+            )
+            rule = read_lighting(path, LIGHT_COLOURS).roads[0]
+            self.assertEqual(rule.christmas_colours, ("red", "green"))
+            self.assertEqual(rule.christmas_spacing, 500)
             for bad in (
                 "roads: [{names: Ring}]",
+                "roads: [{names: [Ring], christmas_colours: []}]",
+                "roads: [{names: [Ring], christmas_colours: [missing]}]",
+                "roads: [{names: [Ring], christmas_spacing: 50}]",
+                "roads: [{names: [Ring], christmas_colours: [red], christmas_spacing: -1}]",
                 "saturation: .nan",
                 "roads: [{names: [Ring], power: -2}]",
                 "typo: true",

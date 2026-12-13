@@ -1,0 +1,17 @@
+map:
+  night_simulation:
+    background: true
+    realism: true
+    span_km: region
+    exposure: 2.4
+    haze: 1.25
+    led_kelvin: 4200
+    saturation: 1.80
+  night_background_opacity: 0.10
+  satellite: {alpha: 0.48}
+layers:
+  ocean:
+    default:
+      simplify_tolerance: 0.00004
+      fc: '#112339'
+      alpha: 1

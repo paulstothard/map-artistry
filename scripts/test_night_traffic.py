@@ -6,6 +6,8 @@ import geopandas as gpd
 import numpy as np
 from shapely.geometry import LineString, Point
 
+from night_lighting import Lighting
+from scipy.spatial import cKDTree
 from night_roads import draw_vehicles, road_detail
 from night_simulation import (
     Sources,
@@ -81,6 +83,17 @@ class NightTrafficTests(unittest.TestCase):
 
     def headlights(self):
         return vehicles(self.roads, self.highways, self.args)[0].xy
+
+    def test_rural_traffic_tapers_with_distance_from_buildings(self):
+        self.args.lighting = Lighting(realism=True)
+        # Only the western half of the road has buildings.
+        centres = cKDTree([(x, 20) for x in range(0, 50000, 10)])
+        cars = vehicles(self.roads, self.highways, self.args, centres)[0].xy
+        west, east = np.sum(cars[:, 0] < 49000), np.sum(cars[:, 0] > 51000)
+        self.assertGreater(west, 3 * east)
+        self.assertGreater(east, 0)
+        self.args.traffic = 0
+        self.assertFalse(len(vehicles(self.roads, self.highways, self.args, centres)[0].xy))
 
     def test_lulls_span_multiple_blocks(self):
         gaps = np.diff(np.sort(self.headlights()[:, 0]))

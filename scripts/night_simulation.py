@@ -3,24 +3,28 @@
 
 import argparse
 import re
+import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
 import geopandas as gpd
 import numpy as np
 import pandas as pd
-from PIL import Image, PngImagePlugin
+from PIL import Image, ImageChops, PngImagePlugin
 from rasterio.features import rasterize
 from rasterio.transform import from_bounds
 from scipy.ndimage import gaussian_filter, zoom
 from scipy.special import ndtr
 from scipy.spatial import cKDTree
 import shapely
+import yaml
 
 from night_lanes import assign_lanes, pavement_shapes, separate_carriageways, taper_loss
 from night_roads import draw_vehicles, lane_marks, road_detail
+from night_background import render_background
+from night_config import configure
 from night_data import height_metres, load_view
-from night_lighting import Lighting, landmark_footprints, read_lighting, road_lighting
+from night_lighting import landmark_footprints, road_lighting, road_targets
 
 
 # Artistic priors: pole spacing (m), probability of lighting in built-up
@@ -46,6 +50,7 @@ SODIUM = np.array([1.0, 0.29, 0.038])
 MERCURY = np.array([0.36, 0.85, 0.68])
 LIGHT_COLOURS = {
     "white": NEUTRAL,
+    "cool_white": [0.36, 0.78, 1],
     "warm_white": WARM,
     "orange": SODIUM,
     "yellow": [1, 0.62, 0.07],
@@ -104,6 +109,7 @@ class Lamps:
     colour: np.ndarray | None = None
     legacy: bool | np.ndarray = False
     aim: np.ndarray | None = None
+    christmas: tuple[np.ndarray, np.ndarray] | None = None
 
 
 @dataclass
@@ -112,6 +118,8 @@ class BuildingLights:
     intensity: np.ndarray
     commercial: np.ndarray
     axis: np.ndarray
+    christmas: Sources | None = None
+    facility: np.ndarray | None = None
 
 
 def district_field(xy, size, seed):
@@ -161,6 +169,10 @@ def fixtures(group, args):
     color = WARM + white[:, None] * (NEUTRAL - WARM)
     amber = 0.18 + amount * (0.38 * street + 0.22 * (random_values(keys, args.seed + 21) - 0.5))
     color[~led] = SODIUM + (WARM - SODIUM) * amber[~led, None]
+    if args.lighting.realism:
+        # Keep cool retrofits and sodium runs distinct through highlight compression.
+        color[led] = WARM + white[led, None] ** 1.6 * (LIGHT_COLOURS["cool_white"] - WARM)
+        color[~led] = [1, 0.39, 0.032] + amber[~led, None] * [0, 0.2, 0.08]
     # A few neighbourhoods retain groups of old mercury-vapour fixtures.
     # Only unclassified lamps on local streets and lots are candidates.
     if np.any(group.legacy):
@@ -175,9 +187,17 @@ def fixtures(group, args):
         if group.colour is not None:
             for name, rgb in LIGHT_COLOURS.items():
                 color[group.colour == name] = rgb
+    if group.christmas is not None:
+        indices, rgb = group.christmas
+        color[indices] = rgb
     district_power = district_field(xy, 420, args.seed + 22)
     fixture_power = random_values(keys, args.seed + 4) - 0.5
     intensity = group.power * np.exp(amount * (1.25 * district_power + 1.35 * fixture_power - 0.12))
+    if args.lighting.realism:
+        # Nearby lamps share some screening and dimming along a block.
+        block = district_field(xy, 105, args.seed + 75)
+        intensity *= np.exp(amount * (1.6 * block - 0.19))
+        intensity *= np.where(group.legacy, 0.55, 1.0)
     # Very dim, partially obstructed lights occur even on mapped streets.
     intensity[random_values(keys, args.seed + 23) < amount * 0.065] *= 0.14
     return Sources(xy, intensity[:, None] * color, group.axis)
@@ -205,19 +225,67 @@ def lamp_types(lamps):
     return np.where(np.isin(method, ["", "electric"]), tags(lamps, "light:method"), method)
 
 
-def local_development(roads, buildings, land):
+def local_development(roads, centres, land):
     """Distinguish streets in a settlement from roads passing isolated buildings."""
     middle = shapely.line_interpolate_point(roads.geometry.values, 0.5, normalized=True)
-    centres = shapely.get_coordinates(shapely.centroid(buildings.geometry.values))
     # A few nearby buildings also work in places without land-use polygons.
-    distances, _ = cKDTree(centres).query(shapely.get_coordinates(middle), k=[4])
+    distances, _ = centres.query(shapely.get_coordinates(middle), k=[4])
     developed = distances[:, 0] < 150
     zones = shapely.STRtree(land.geometry.values)
     developed[zones.query(middle, predicate="dwithin", distance=60)[0]] = True
     return developed
 
 
-def street_lights(highways, roads, args, detail=0):
+def street_string(lines, points, rule):
+    """Follow merged ways, counting actual poles unless a wide-view spacing is given."""
+    palette = np.array([LIGHT_COLOURS[c] for c in rule.christmas_colours])
+    chain = shapely.STRtree(lines).nearest(points)
+    if not rule.christmas_spacing:
+        along = shapely.line_locate_point(lines[chain], points)
+        order = np.lexsort((along, chain))
+        _, rank = repeat_indices(np.bincount(chain))
+        rgb = np.empty((len(points), 3))
+        rgb[order] = palette[rank % len(palette)]
+        return rgb
+
+    # Synchronize both sides of a divided ring road using a single distance
+    # reference. Each closed loop should contain a whole number of repeats.
+    length = shapely.length(lines)
+    closed = shapely.is_closed(lines)
+    longest = length.argmax()
+    if closed[longest]:
+        paired = closed & (shapely.hausdorff_distance(lines, lines[longest]) < 100)
+        chain[paired[chain]] = longest
+    count = length / rule.christmas_spacing
+    count[closed] = np.maximum(1, np.rint(count[closed] / len(palette))) * len(palette)
+    position = shapely.line_locate_point(lines[chain], points, normalized=True) * count[chain]
+    # Concentrate the group's light near its centre so adjacent colours stay
+    # distinct after downsampling. The mean gain over one interval is ~1.
+    gain = 0.1 + 4 * np.sin(np.pi * position) ** 12
+    return palette[position.astype(int) % len(palette)] * gain[:, None]
+
+
+def decorate_streets(roads, rules, sources, memberships):
+    """Order mapped and inferred lamps together after removing missing and duplicate poles."""
+    indices = [np.flatnonzero(ids >= 0) for ids in memberships]
+    membership = np.concatenate([ids[ix] for ids, ix in zip(memberships, indices)])
+    if not len(membership):
+        return
+    xy = np.concatenate([group.xy[ix] for group, ix in zip(sources, indices)])
+    rgb = np.empty((len(xy), 3))
+    for i in np.unique(membership):
+        parts = roads.geometry[roads.string_id == i].drop_duplicates().to_numpy()
+        lines = shapely.get_parts(shapely.line_merge(shapely.multilinestrings(parts)))
+        selected = membership == i
+        rgb[selected] = street_string(lines, shapely.points(xy[selected]), rules[i])
+    start = 0
+    for group, ix in zip(sources, indices):
+        if len(ix):
+            group.christmas = ix, rgb[start : start + len(ix)]
+        start += len(ix)
+
+
+def street_lights(highways, roads, args, detail=0, centres=None):
     if detail:
         roads = roads.drop_duplicates("geometry")
     lamps = highways[
@@ -227,12 +295,27 @@ def street_lights(highways, roads, args, detail=0):
     ]
     method = lamp_types(lamps)
     colours = tags(lamps, "light:colour").copy()
+    rules = args.lighting.roads
+    festive = args.christmas and any(rule.christmas_colours for rule in rules)
     if args.lighting.roads:
         if "boost" not in roads:
             roads = roads.copy()
-            roads["boost"], roads["tint"], roads["ramp"] = road_lighting(roads, args.lighting.roads)
+            roads["boost"], roads["tint"], roads["ramp"] = road_lighting(
+                roads, args.lighting.roads, args.seed
+            )
         # Repeated ways in overlapping extracts must not receive two bright rows.
         targeted = (roads.boost != 1) | (roads.tint != "") | roads.ramp
+        if festive:
+            names, _ = road_targets(roads)
+            ids = {
+                name: i if rule.christmas_colours else -1
+                for i, rule in enumerate(rules)
+                for name in rule.names
+            }
+            roads = roads.copy()
+            roads["string_id"] = names.map(ids).fillna(-1).astype(int)
+            targeted |= roads.string_id >= 0
+            memberships = [np.full(len(lamps), -1)]
         roads = roads[~(targeted & roads.geometry.duplicated())]
     mapped = lamps.geometry.to_numpy()
     axis = np.zeros((len(mapped), 2))
@@ -258,9 +341,20 @@ def street_lights(highways, roads, args, detail=0):
         legacy = nearby & np.isin(roads.kind.to_numpy()[index], local)
         road_power = np.array([ROADS[k][3] for k in roads.kind.to_numpy()[index[nearby]]])
         mapped_power[nearby] = np.minimum(1.0, 0.25 + 0.75 * road_power)
+        if args.lighting.realism:
+            # Retain the road-class hierarchy even where individual poles are mapped.
+            mapped_power[nearby] = road_power
         if args.lighting.roads:
             # Mapped lamps keep their documented technology and colour.
-            assigned = shapely.distance(nearest, mapped) <= 15
+            distance = shapely.distance(nearest, mapped)
+            assigned = distance <= 15
+            if festive:
+                # Median poles can serve both carriageways. Include those close
+                # enough to suppress an inferred motorway lamp on the verge.
+                string_id = roads.string_id.to_numpy()[index]
+                motorway = roads.kind.to_numpy()[index] == "motorway"
+                assigned |= (string_id >= 0) & motorway & (distance <= ROADS["motorway"][0] * 0.68)
+                memberships[0][assigned] = string_id[assigned]
             mapped_power[assigned] *= roads.boost.to_numpy()[index[assigned]]
             unknown = assigned & np.isin(method, ["", "unknown"]) & (colours == "")
             colours[unknown] = roads.tint.to_numpy()[index[unknown]]
@@ -283,6 +377,8 @@ def street_lights(highways, roads, args, detail=0):
     if args.lighting.roads:
         plausible |= roads.ramp
         group_keys += ["boost", "tint", "ramp"]
+        if festive:
+            group_keys.append("string_id")
     # Merge adjoining ways before sampling. Traffic stays on the original,
     # directed geometry, since line_merge may reverse individual parts.
     for kind, (spacing, probability, _, power) in ROADS.items():
@@ -292,10 +388,10 @@ def street_lights(highways, roads, args, detail=0):
             continue
         groups = selected.groupby(group_keys, sort=False)
         chains = []
-        boosts, tints = [], []
+        boosts, tints, strings, inferred = [], [], [], []
         for key, group in groups:
             lit = key[1]
-            boost, tint, ramp = key[2:] if args.lighting.roads else (1, "", False)
+            boost, tint, ramp = key[2:5] if args.lighting.roads else (1, "", False)
             parts = group.geometry.to_numpy()
             if len(parts) > 1:
                 parts = shapely.get_parts(shapely.line_merge(shapely.multilinestrings(parts)))
@@ -303,9 +399,15 @@ def street_lights(highways, roads, args, detail=0):
                 keys = pd.util.hash_array(shapely.to_wkb(parts))
                 parts = parts[random_values(keys, args.seed + 5) < probability]
             chains.extend(parts)
+            if args.lighting.realism and centres is not None:
+                inferred.extend(
+                    [lit in ("", "unknown") and not ramp and boost == 1 and not tint] * len(parts)
+                )
             if args.lighting.roads:
                 boosts.extend([boost] * len(parts))
                 tints.extend([tint] * len(parts))
+                if festive:
+                    strings.extend([key[-1]] * len(parts))
         lines = np.asarray(chains, dtype=object)
         length = shapely.length(lines)
         keys = pd.util.hash_array(shapely.to_wkb(lines))
@@ -362,12 +464,23 @@ def street_lights(highways, roads, args, detail=0):
         if args.lighting.roads:
             power = power * np.asarray(boosts)[rows[keep]]
             colours = np.asarray(tints, dtype=object)[rows[keep]]
+            if festive:
+                memberships.append(np.asarray(strings, dtype=int)[rows[keep]])
+        if any(inferred):
+            # A single developed midpoint can otherwise light kilometres of
+            # empty road. Only screen speculative poles, never explicit runs.
+            guess = np.asarray(inferred)[rows[keep]]
+            rural = isolation(xy[keep][guess], centres)
+            power = np.broadcast_to(power, (keep.sum(),)).copy()
+            power[guess] *= (1 - 0.97 * rural) ** 2
         aim = None
         if detail:
             aim = (shapely.get_coordinates(points[keep]) - xy[keep]) * (0.7 * detail)
         sources.append(
             Lamps(xy[keep], power, direction[keep], colour=colours, legacy=kind in local, aim=aim)
         )
+    if festive:
+        decorate_streets(roads, rules, sources, memberships)
     return sources
 
 
@@ -409,7 +522,13 @@ def traffic_flow(xy, direction, highways, args):
     return np.maximum(0, 1 + args.variation * (flow - 1))
 
 
-def vehicles(roads, highways, args):
+def isolation(xy, centres):
+    """Grade settlement density along long roads, using nearby building clusters."""
+    distance, _ = centres.query(xy, k=[12], distance_upper_bound=520)
+    return np.clip((distance[:, 0] - 140) / 380, 0, 1)
+
+
+def vehicles(roads, highways, args, centres=None):
     # Overlapping map extracts can repeat a way, doubling its headlights.
     # Keep distinct parts of a split way even when they share an OSM ID.
     roads = roads.drop_duplicates(["id", "geometry"] if "id" in roads else ["geometry"])
@@ -468,11 +587,28 @@ def vehicles(roads, highways, args):
         keep &= (loss == 0) | (loss <= outer * roads.lane_width.to_numpy()[rows])
 
     direction = tangent * np.where(forward, 1, -1)[:, None]
-    if args.variation and len(rows):
-        flow = traffic_flow(xy, direction, highways, args)
+    if args.variation or args.lighting.realism:
+        flow = traffic_flow(xy, direction, highways, args) if len(rows) else np.empty(0)
+        if args.lighting.realism:
+            rural = (
+                isolation(xy, centres)
+                if centres is not None
+                else outside.to_numpy()[rows].astype(float)
+            )
+            rural[~roads.lighting.isin(["", "no", "unknown"]).to_numpy()[rows]] *= 0.25
+            through = (
+                roads.kind.map({"motorway": 0.55, "trunk": 0.35}).fillna(0.19).to_numpy()[rows]
+            )
+            # Long quiet intervals separate passing groups of rural vehicles.
+            pulses = 1 + 0.95 * args.variation * np.tanh(
+                10 * district_field(xy, 550, args.seed + 80)
+            )
+            flow *= 1 - rural * (1 - np.clip(through * pulses, 0, 1))
         keep &= draws[possible][usable] < occupancy[rows] * flow
     xy, direction, car_keys = xy[keep], direction[keep], car_keys[keep]
     intensity = (0.45 + random_values(car_keys, args.seed + 10))[:, None]
+    if args.lighting.realism:
+        intensity *= 0.62 - 0.32 * rural[keep, None]
     white = random_values(car_keys, args.seed + 32) < LED_SHARE[args.era]
     headlights = intensity * np.where(white[:, None], [0.48, 0.51, 0.55], [0.58, 0.39, 0.20])
     return [
@@ -482,7 +618,7 @@ def vehicles(roads, highways, args):
     ]
 
 
-def building_lights(buildings, roads, land, pois, args):
+def building_lights(buildings, roads, land, pois, args, metres, centres=None):
     shapes = buildings.geometry.to_numpy()
     keys = ids(buildings)
     kinds = tags(buildings, "building")
@@ -514,9 +650,10 @@ def building_lights(buildings, roads, land, pois, args):
     occupancy = np.where(commercial, 0.43 + evening * 0.56, evening)
     occupancy = np.clip(occupancy + args.variation * 0.62 * neighbourhood, 0.02, 0.98)
     active = random_values(keys, args.seed + 11) < occupancy
-    active &= ~np.isin(
+    outbuildings = np.isin(
         kinds, ["garage", "garages", "shed", "roof", "carport", "construction", "ruins"]
     )
+    active &= ~outbuildings
     active |= tags(buildings, "lit") == "yes"
     active &= (area > 48) & (tags(buildings, "lit") != "no")
     entrances = pois[(pois.geom_type == "Point") & ~np.isin(tags(pois, "entrance"), ["", "no"])]
@@ -564,9 +701,71 @@ def building_lights(buildings, roads, land, pois, args):
     intensity = np.where(bright, 1.1, 0.19) * np.exp(
         args.variation * (neighbourhood[owner] + 2.3 * level + 0.85 * local - 0.22)
     )
+    if args.lighting.realism and centres is not None:
+        rural = isolation(xy, centres)
+        # A few isolated properties have bright yard lights. Use actual
+        # footprints so fields without buildings stay dark.
+        yard = random_values(keys[owner], args.seed + 81) < 0.12
+        intensity *= 1 + rural * np.where(yard, 3.0, -0.76)
+        intensity *= np.exp(args.variation * district_field(xy, 310, args.seed + 82) * 2)
     ring = shapely.get_exterior_ring(shapes[owner])
     along = shapely.line_locate_point(ring, shapely.points(xy))
-    return BuildingLights(xy, intensity, bright, tangents(ring, along))
+    windows = BuildingLights(xy, intensity, bright, tangents(ring, along))
+    if args.lighting.realism:
+        # Infer a shared loading or shop frontage only where the building
+        # type or surrounding land use supports it. Keep the roof dark.
+        facility = np.isin(kinds, ["retail", "commercial", "industrial", "warehouse"])
+        facility[inside] = True
+        windows.facility = facility[owner] & (area[owner] >= 800)
+        size = np.clip(np.sqrt(area[owner]) / 70, 0.45, 1.6)
+        intensity *= np.where(windows.facility, 1 + size * 1.4, np.where(bright, 1, 0.70))
+    if args.christmas and len(owner):
+        # A shop with several entrances still gets only one display.
+        properties, first = np.unique(owner, return_index=True)
+        eligible = ~outbuildings[properties] & ~np.isin(
+            kinds[properties], ["industrial", "warehouse"]
+        )
+        for _, landmark in landmark_footprints(buildings, args.lighting.landmarks, report=False):
+            eligible &= ~shapely.equals(shapes[properties], landmark)
+        selected = first[eligible]
+        windows.christmas = christmas_lights(
+            ring[selected], along[selected], keys[owner[selected]], args, metres
+        )
+    return windows
+
+
+def christmas_lights(rings, anchors, keys, args, metres):
+    """Drape a short string along the exterior near each selected entrance."""
+    settings = args.lighting.christmas
+    keep = random_values(keys, args.seed + 51) < settings.coverage
+    if not settings.power or not keep.any():
+        return None
+    keys, rings, anchors = keys[keep], rings[keep], anchors[keep]
+    palette = np.array([LIGHT_COLOURS[c] for c in settings.colours])
+    # Neighbouring homes sometimes coordinate their displays.
+    xy = shapely.get_coordinates(shapely.line_interpolate_point(rings, anchors))
+    scale = np.clip(args.lighting.district_metres / 3, 160, 520)
+    scores = [district_field(xy, scale, args.seed + 60 + i) for i in range(len(palette))]
+    coordinated = random_values(keys, args.seed + 52) < 0.65
+    individual = (random_values(keys, args.seed + 53) * len(palette)).astype(int)
+    primary = np.where(coordinated, np.argmax(scores, axis=0), individual)
+    secondary = (random_values(keys, args.seed + 54) * len(palette)).astype(int)
+    striped = random_values(keys, args.seed + 55) < 0.30
+
+    perimeter = shapely.length(rings)
+    length = np.minimum(0.28 * perimeter, 32) * (0.7 + 0.6 * random_values(keys, args.seed + 56))
+    # Merge unresolved bulbs, keeping the total power of each string fixed.
+    count = np.ceil(length / max(1.85, metres)).astype(int)
+    count += striped & (count > 1) & (count % 2 == 1)
+    rows, index = repeat_indices(count)
+    distance = anchors[rows] + ((index + 0.5) / count[rows] - 0.5) * length[rows]
+    points = shapely.line_interpolate_point(rings[rows], distance % perimeter[rows])
+    colour = palette[np.where(striped[rows] & (index % 2 == 1), secondary[rows], primary[rows])]
+    merged = striped[rows] & (count[rows] == 1)
+    colour[merged] = (colour[merged] + palette[secondary[rows[merged]]]) / 2
+    power = settings.power * length * 0.043 * (0.6 + 0.8 * random_values(keys, args.seed + 57))
+    print(f"{len(keys):,} Christmas displays", flush=True)
+    return Sources(shapely.get_coordinates(points), colour * (power / count)[rows, None])
 
 
 def illuminate_buildings(sources, args):
@@ -576,7 +775,31 @@ def illuminate_buildings(sources, args):
     mix = np.where(bright, np.where(white, 0.82, 0.29), np.where(white, 0.25, 0.04))
     mix += args.variation * 0.32 * (random_values(grid_keys(xy, 1), args.seed + 37) - 0.5)
     color = WARM + (NEUTRAL - WARM) * np.clip(mix, 0, 1)[:, None]
+    if args.lighting.realism:
+        district = district_field(xy, 370, args.seed + 83)
+        mix = np.clip(mix - 0.12 + 1.65 * args.variation * district, 0, 1)
+        color = [1, 0.46, 0.08] + mix[:, None] * [-0.73, 0.34, 0.92]
+        if sources.facility is not None:
+            # Large sites often share floodlighting even in a sodium district.
+            cool = sources.facility & (district < 0.15 * LED_SHARE[args.era])
+            color[cool] = 0.38 * color[cool] + 0.62 * NEUTRAL
     return Sources(xy, sources.intensity[:, None] * color, sources.axis)
+
+
+def lot_frame(lot):
+    """Return a local grid aligned to the long side of the car park."""
+    # GEOS can flag a zero slope for parallel edges even when the result
+    # is valid. Check the returned geometry before using it as a basis.
+    with np.errstate(invalid="ignore", divide="ignore"):
+        rectangle = shapely.minimum_rotated_rectangle(lot)
+    if rectangle.is_empty or not rectangle.is_valid or rectangle.area <= 0:
+        rectangle = lot.envelope
+    corners = shapely.get_coordinates(rectangle)
+    edges = np.diff(corners, axis=0)
+    lengths = np.linalg.norm(edges, axis=1)
+    along = edges[lengths.argmax()] / lengths.max()
+    axes = np.array([along, [-along[1], along[0]]])
+    return corners[0], axes, (corners - corners[0]) @ axes.T
 
 
 def parking_lights(pois, highways, args):
@@ -587,12 +810,19 @@ def parking_lights(pois, highways, args):
         & (tags(pois, "lit") != "no")
     ]
     mapped = highways[tags(highways, "highway") == "street_lamp"]
-    points = []
-    for lot in lots.geometry:
+    points, axes, powers = [], [], []
+    for lot, lit in zip(lots.geometry, tags(lots, "lit")):
         if lot.area < 300:
             continue
-        west, south, east, north = lot.bounds
+        if args.lighting.realism:
+            origin, axes_xy, corners = lot_frame(lot)
+            west, south = corners.min(axis=0)
+            east, north = corners.max(axis=0)
+        else:
+            west, south, east, north = lot.bounds
         grid = np.mgrid[west + 16 : east : 38, south + 16 : north : 38].reshape(2, -1).T
+        if args.lighting.realism:
+            grid = origin + grid @ axes_xy
         keys = grid_keys(grid, 1)
         shift = np.column_stack(
             [random_values(keys, args.seed + 38), random_values(keys, args.seed + 39)]
@@ -601,6 +831,17 @@ def parking_lights(pois, highways, args):
         grid = grid[shapely.contains_xy(lot, *grid.T)]
         if not len(grid):
             grid = shapely.get_coordinates(lot.representative_point())
+        if args.lighting.realism:
+            # A lot has one operating schedule and rows of similarly aimed lights.
+            # Small untagged sites are quieter after closing.
+            size = np.clip(np.sqrt(lot.area) / 85, 0, 1)
+            activity = (
+                1
+                if lit == "yes"
+                else np.interp(args.hour, [0, 3, 7, 21, 24], [0.44, 0.25, 1, 1, 0.44])
+            )
+            powers.extend([(0.55 + 2.4 * size) * activity] * len(grid))
+            axes.extend([axes_xy[0]] * len(grid))
         points.extend(grid)
     xy = np.asarray(points).reshape(-1, 2)
     keep = np.ones(len(xy), dtype=bool)
@@ -610,6 +851,8 @@ def parking_lights(pois, highways, args):
         )[0]
     ] = False
     xy = xy[keep]
+    if args.lighting.realism:
+        return Lamps(xy, np.asarray(powers)[keep], np.asarray(axes).reshape(-1, 2)[keep])
     angle = random_values(grid_keys(xy, 90), args.seed + 40) * np.pi
     return Lamps(xy, 1.3, np.column_stack([np.cos(angle), np.sin(angle)]), legacy=True)
 
@@ -865,6 +1108,11 @@ def sky_glow(lamps, extent, metres, span, args):
         density = local.max(axis=2, keepdims=True)
         bright = local * (density / (density + 0.0003))
         glow += wide * (0.48 * bright + 0.55 * blur(bright, max(200, span * 0.009) / step))
+    if args.background or args.lighting.realism:
+        # Broad city haze needs some nearby emission. This avoids tracing
+        # dark piers or empty blocks at the edge of a bright neighbourhood.
+        nearby = blur(small.max(axis=2), 34 / step)
+        glow *= (nearby / (nearby + 0.00030))[:, :, None]
     rows, cols = np.indices(glow.shape[:2])
     xy = np.column_stack(
         [extent[0] + (cols.ravel() + 0.5) * step, extent[3] - (rows.ravel() + 0.5) * step]
@@ -889,6 +1137,8 @@ class Scene:
     metres: float
     extent: np.ndarray
     pad: int
+    centres: cKDTree | None = None
+    water: np.ndarray | None = None
 
 
 def prepare_scene(layers, bounds, args):
@@ -911,7 +1161,10 @@ def prepare_scene(layers, bounds, args):
         f"Lamp tags: {types.to_dict()}",
         flush=True,
     )
-    roads["developed"] = local_development(roads, buildings, land)
+    centres = cKDTree(shapely.get_coordinates(shapely.centroid(buildings.geometry.values)))
+    roads["developed"] = local_development(roads, centres, land)
+    if not args.lighting.realism or not centres.n:
+        centres = None
     width, height = round(args.width * args.dpi), round(args.height * args.dpi)
     metres = (bounds[2] - bounds[0]) / width
     detail = road_detail(metres)
@@ -919,10 +1172,21 @@ def prepare_scene(layers, bounds, args):
         roads = roads.drop_duplicates(["geometry", "street"]).copy()
         if args.lighting.roads:
             # Match ramp junctions on the original connected network.
-            roads["boost"], roads["tint"], roads["ramp"] = road_lighting(roads, args.lighting.roads)
+            roads["boost"], roads["tint"], roads["ramp"] = road_lighting(
+                roads, args.lighting.roads, args.seed
+            )
         roads.geometry = separate_carriageways(roads)
-    street = street_lights(layers["highway"], roads, args, detail)
-    windows = building_lights(buildings, roads, land, layers["pois"], args)
+    street = street_lights(layers["highway"], roads, args, detail, centres)
+    if args.lighting.realism and "natural" in layers:
+        natural = layers["natural"]
+        woods = natural[(natural.geom_type == "Polygon") & (tags(natural, "natural") == "wood")]
+        if len(woods):
+            trees = shapely.STRtree(woods.geometry.values)
+            for group in street:
+                shaded = trees.query(shapely.points(group.xy), predicate="dwithin", distance=9)[0]
+                group.power = np.broadcast_to(group.power, (len(group.xy),)).copy()
+                group.power[shaded] *= 0.38
+    windows = building_lights(buildings, roads, land, layers["pois"], args, metres, centres)
     print(
         f"{len(accents[0].xy)} beacon, airfield and sports lights, {len(accents[1].xy)} decorative light samples",
         flush=True,
@@ -944,7 +1208,11 @@ def prepare_scene(layers, bounds, args):
             rasterize(geometries, out=reflectance, transform=transform, default_value=value)
 
     water = layers["water"]
-    surface(water[water.geom_type == "Polygon"].geometry.values, 0.035)
+    water_reflectance = np.float32(0.035)
+    surface(water[water.geom_type == "Polygon"].geometry.values, water_reflectance)
+    water_mask = None
+    if (args.background or args.lighting.realism) and "ocean" in layers:
+        surface(layers["ocean"].geometry.values, water_reflectance)
     road_width = roads.lane_count.to_numpy() * 1.7 + 1
     if detail:
         # A parallel footpath should not widen the motor carriageway.
@@ -966,6 +1234,12 @@ def prepare_scene(layers, bounds, args):
         pavement_shapes(pavement, road_width),
         1.35 - 0.34 * detail,
     )
+    if args.lighting.realism:
+        # A narrow deck can miss every pixel centre across part of a river.
+        # Rasterize its centreline too, without widening other roads.
+        bridge = np.isin(tags(pavement, "bridge"), ["yes", "viaduct"])
+        narrow = 2 * road_width < np.sqrt(2) * metres
+        surface(pavement.geometry.values[bridge & narrow], 1.35 - 0.34 * detail)
     if metres < 0.65:
         # Paint is reflective, so the markings only appear under lights.
         paint = list(lane_marks(roads))
@@ -973,18 +1247,33 @@ def prepare_scene(layers, bounds, args):
         surface(shapely.buffer(paint, 0.13, quad_segs=2), 1.01 + 3.8 * strength)
         surface(paint, 1.01 + 3.8 * min(1, 0.21 / metres) * strength)
     surface(buildings.geometry.values, 0.085)
+    if args.background or args.lighting.realism:
+        # Take the mask after pavement and footprints so lights on bridges
+        # and piers survive. Capture it before filtering the reflectance.
+        water_mask = reflectance == water_reflectance
     reflectance = gaussian_filter(reflectance, max(0.65, 0.22 / metres))
     grain = np.random.default_rng(args.seed % (1 << 64)).standard_normal(shape, dtype=np.float32)
     reflectance *= np.clip(1 + grain * (0.15 - 0.065 * detail), 0.35, 1.65)
     return Scene(
-        roads, layers["highway"], street, windows, lots, accents, reflectance, metres, extent, pad
+        roads,
+        layers["highway"],
+        street,
+        windows,
+        lots,
+        accents,
+        reflectance,
+        metres,
+        extent,
+        pad,
+        centres,
+        water_mask,
     )
 
 
 def render(scene, args):
     shape = scene.reflectance.shape
     metres, extent, pad = scene.metres, scene.extent, scene.pad
-    traffic = vehicles(scene.roads, scene.highway, args)
+    traffic = vehicles(scene.roads, scene.highway, args, scene.centres)
     print(f"{args.era}, {args.hour:02d}h: {len(traffic[0].xy):,} vehicles", flush=True)
     street = [fixtures(group, args) for group in scene.street + [scene.lots]]
     fixed, decorative = scene.accents
@@ -995,6 +1284,8 @@ def render(scene, args):
             [Sources(t.xy, t.rgb * (1 - detail), t.axis) for t in traffic] if detail < 1 else []
         )
     other = distant + [illuminate_buildings(scene.windows, args), fixed]
+    if scene.windows.christmas is not None:
+        other.append(scene.windows.christmas)
     if args.era != "sodium_dominant":
         other.append(decorative)
     lamps = deposit(street, extent, shape, metres)
@@ -1017,7 +1308,36 @@ def render(scene, args):
     light += blur(lamps, 2.3) * 0.065
     if args.haze:
         span = (shape[1] - 2 * pad) * metres
-        light += sky_glow(lamps, extent, metres, span, args)
+        glow = sky_glow(lamps, extent, metres, span, args)
+        if args.lighting.realism:
+            # Sample patchy atmospheric transmission in map coordinates.
+            h, w = (max(2, min(240, round(n * metres / 110))) for n in shape)
+            x = np.linspace(extent[0], extent[2], w)
+            y = np.linspace(extent[3], extent[1], h)
+            xy = np.column_stack([np.tile(x, h), np.repeat(y, w)])
+            mist = district_field(xy, 1250, args.seed + 84) + 0.55 * district_field(
+                xy, 340, args.seed + 85
+            )
+            veil = np.clip((0.13 + args.variation * mist * 0.5) * args.haze, 0, 0.55)
+            veil = zoom(
+                veil.reshape(h, w).astype(np.float32), (shape[0] / h, shape[1] / w), order=1
+            )
+            # Redistribute some of the attenuated light locally. Dense mist
+            # softens adjoining lights together while clear blocks stay sharp.
+            if not detail:
+                for channel in np.moveaxis(light, -1, 0):
+                    scattered = gaussian_filter(channel, min(5, 22 / metres))
+                    channel += veil * (0.78 * scattered - channel)
+            else:
+                light *= 1 - veil[:, :, None]
+            glow *= (0.25 + veil[:, :, None]) * np.array([0.75, 0.88, 1.0], dtype=np.float32)
+            if scene.water is not None and scene.water.any():
+                # Reduce diffuse haze on the land side of a bank. Direct lamps
+                # stay bright, and the final water mask still excludes all haze.
+                wet = gaussian_filter(scene.water, min(12, 40 / metres), output=np.float32)
+                glow *= np.maximum(0, 1 - 2 * wet[:, :, None]) ** 2
+        light += glow
+        del glow
     if detail:
         # A faint reflection of the surrounding sky keeps an unlit lane
         # visible under a passing car without giving the road its own glow.
@@ -1033,6 +1353,12 @@ def render(scene, args):
             random_values(keys, args.seed + 50),
         )
     light = light[pad:-pad, pad:-pad] * (210 * args.exposure)
+    if args.lighting.realism:
+        # Local optical bloom depends on source radiance, never on land edges.
+        highlights = light * (light / (light + 0.7))
+        light += 0.10 * blur(highlights, 2.1)
+        del highlights
+        light = blur(light, 0.48)
     # Shoulder compresses highlights while the toe holds the deep shadows.
     light /= 1 + light
     light **= 0.56
@@ -1045,53 +1371,109 @@ def render(scene, args):
         light += grey[:, :, None]
         np.clip(light, 0, 1, out=light)
     light *= 255
+    if args.lighting.realism:
+        # Apply a slight lens falloff and fine luminance grain in strips.
+        rows, cols = light.shape[:2]
+        radius_x = np.linspace(-1, 1, cols, dtype=np.float32) ** 2
+        radius_y = np.linspace(-1, 1, rows, dtype=np.float32) ** 2
+        rng = np.random.default_rng((args.seed + 86) % (1 << 64))
+        for start in range(0, rows, 256):
+            strip = light[start : start + 256]
+            radius = radius_x + radius_y[start : start + 256, None]
+            strip *= 1 - 0.07 * radius[:, :, None]
+            noise = rng.standard_normal(strip.shape[:2], dtype=np.float32)
+            strip += (noise * (0.65 + 0.012 * strip[:, :, 1]))[:, :, None]
+    if scene.water is not None:
+        # Last pass after haze, lens blur and grain. Only the standard map's
+        # water fill and camera black level should remain on open water.
+        light[scene.water[pad:-pad, pad:-pad]] = 0
     light += [2, 4, 8]
     return Image.fromarray(np.clip(light, 0, 255).astype(np.uint8))
 
 
-def parse_args(argv=None):
+def location_name(region):
+    return re.sub(r"[^\w.-]+", "-", region.lower()).strip("-.")
+
+
+def parse_args(argv=None, *, build=False):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("region")
     parser.add_argument("--workspace", type=Path, default=Path("user"))
     parser.add_argument("--output-dir", type=Path)
     parser.add_argument("--center", help="Latitude,longitude in decimal degrees")
-    parser.add_argument("--span-km", default="16", help="Ground width in km or region")
+    parser.add_argument("--span-km", help="Ground width in km or region")
     parser.add_argument("--osm-file", type=Path, help="Local .osm.pbf or .osm extract")
     parser.add_argument(
-        "--lighting", dest="lighting_path", type=Path, help="Optional night lighting YAML"
+        "--lighting",
+        dest="lighting_path",
+        type=Path,
+        help="Optional night overlay or legacy lighting preset",
     )
-    parser.add_argument("--variation", type=float, default=1)
-    parser.add_argument("--haze", type=float, default=1)
+    parser.add_argument(
+        "--background",
+        action="store_true",
+        default=None,
+        help="Use cached map layers as a background",
+    )
+    parser.add_argument(
+        "--background-opacity", type=float, help="Override the scheme opacity (0–1)"
+    )
+    parser.add_argument(
+        "--christmas",
+        action="store_true",
+        default=None,
+        help="Decorate buildings and configured roads",
+    )
+    parser.add_argument("--variation", type=float)
+    parser.add_argument("--haze", type=float)
     parser.add_argument("--width", type=float, default=12, help="Width in inches")
     parser.add_argument("--height", type=float, default=12, help="Height in inches")
     parser.add_argument("--dpi", type=int, default=200)
-    parser.add_argument("--era", choices=LED_SHARE, default="mixed_retrofit")
-    parser.add_argument("--hour", type=int, choices=range(24), default=21)
+    parser.add_argument("--era", choices=LED_SHARE)
+    parser.add_argument("--hour", type=int, choices=range(24))
     parser.add_argument(
         "--driving-side",
         choices=["right", "left"],
-        default="right",
         help="Traffic side when the road has no driving_side tag",
     )
-    parser.add_argument("--traffic", type=float, default=1)
-    parser.add_argument("--exposure", type=float, default=1)
-    parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--led-kelvin", type=int, default=4250)
-    parser.add_argument("--spacing", type=float, default=1, help="Inferred pole spacing multiplier")
+    parser.add_argument("--traffic", type=float)
+    parser.add_argument("--exposure", type=float)
+    parser.add_argument("--seed", type=int)
+    parser.add_argument("--led-kelvin", type=int)
+    parser.add_argument("--spacing", type=float, help="Inferred pole spacing multiplier")
     args = parser.parse_args(argv)
+    location = location_name(args.region)
+    if not location:
+        parser.error("Enter a region name")
+    args.location = location
     try:
-        args.lighting = (
-            read_lighting(args.lighting_path, LIGHT_COLOURS) if args.lighting_path else Lighting()
-        )
-    except ValueError as error:
+        config = configure(args, LIGHT_COLOURS, build=build)
+    except (ValueError, OSError, subprocess.CalledProcessError) as error:
         parser.error(str(error))
+    if args.era not in tuple(LED_SHARE) or args.driving_side not in ("left", "right"):
+        parser.error("Unknown lighting era or driving side")
+    if type(args.hour) is not int or args.hour not in range(24):
+        parser.error("Hour must be an integer from 0 to 23")
+    if type(args.seed) is not int or type(args.led_kelvin) is not int:
+        parser.error("Seed and LED temperature must be integers")
+    for key in ("variation", "haze", "traffic", "exposure", "spacing", "background_opacity"):
+        if type(getattr(args, key)) not in (int, float):
+            parser.error(f"{key} must be a number")
+    if args.center is not None and not isinstance(args.center, str):
+        parser.error("Use a latitude,longitude string for center")
+    if args.span_km == "region" and args.center:
+        parser.error("Use a numeric span with a custom center")
     if args.span_km != "region":
+        if type(args.span_km) is bool:
+            parser.error("Use a width in km or region")
         try:
             args.span_km = float(args.span_km)
-        except ValueError:
+        except (ValueError, TypeError):
             parser.error("Use a width in km or region")
         if not 0.1 <= args.span_km <= 100:
             parser.error("Use a city or neighbourhood span between 0.1 and 100 km")
+    if not 0 <= args.background_opacity <= 1:
+        parser.error("Background opacity must be 0–1")
     if not 0 <= args.variation <= 1.5 or not 0 <= args.haze <= 5:
         parser.error("Variation must be 0–1.5 and haze must be 0–5")
     for value in (args.width, args.height, args.dpi, args.exposure, args.spacing):
@@ -1103,25 +1485,58 @@ def parse_args(argv=None):
         parser.error("Output must be at least one pixel on each side")
     if not np.isfinite(args.traffic) or args.traffic < 0:
         parser.error("Traffic must be finite and nonnegative")
-    location = re.sub(r"[^\w.-]+", "-", args.region.lower()).strip("-.")
-    if not location:
-        parser.error("Enter a region name")
-    args.location = location
+    if build:
+        config["map"]["night_simulation"]["span_km"] = args.span_km
+        args.config_path.write_text(yaml.safe_dump(config, sort_keys=False))
+        print(f"Night configuration: {args.config_path}", flush=True)
     return args
 
 
-def main():
-    args = parse_args()
-    location = args.location
+def add_background(lights, background, opacity):
+    """Screen the lights over a standard map without dimming lamp highlights."""
+    return ImageChops.screen(lights, background.point(lambda v: v * opacity))
+
+
+def load_scene(args, region_bounds=None):
+    """Share the same framing and optional underlay across CLI and gallery builds."""
     aspect = round(args.width * args.dpi) / round(args.height * args.dpi)
-    try:
-        layers, bounds = load_view(
-            args.workspace, location, args.region, args.center, args.span_km, aspect, args.osm_file
-        )
-        scene = prepare_scene(layers, bounds, args)
-    except ValueError as error:
-        raise SystemExit(str(error)) from error
+    layers, bounds = load_view(
+        args.workspace,
+        args.location,
+        args.region,
+        args.center,
+        args.span_km,
+        aspect,
+        args.osm_file,
+        region_bounds,
+        local_only=args.background,
+        realism=args.lighting.realism,
+    )
+    if region_bounds is not None and (not len(layers["building"]) or not len(layers["highway"])):
+        raise ValueError(f"Missing detailed OSM roads or buildings for {args.region}")
+    background = None
+    if args.background and args.background_opacity:
+        background, _ = render_background(args, layers["highway"].crs, bounds)
+    return prepare_scene(layers, bounds, args), background
+
+
+def render_view(scene, background, args):
     image = render(scene, args)
+    if background is not None:
+        image = add_background(image, background, args.background_opacity)
+        if "Imagery" in background.info:
+            image.info["Imagery"] = background.info["Imagery"]
+    return image
+
+
+def main():
+    args = parse_args(build=True)
+    location = args.location
+    try:
+        scene, background = load_scene(args)
+    except (OSError, ValueError) as error:
+        raise SystemExit(str(error)) from error
+    image = render_view(scene, background, args)
     output = (args.output_dir or args.workspace / "output") / f"{location}-night-simulation"
     output.mkdir(exist_ok=True, parents=True)
     span = "region" if args.span_km == "region" else f"{args.span_km:g}km"
@@ -1139,6 +1554,10 @@ def main():
         filename += "-left-driving"
     if args.lighting_path:
         filename += "-lighting-" + re.sub(r"[^\w.-]+", "-", args.lighting_path.stem)
+    if args.background:
+        filename += f"-background{args.background_opacity:g}"
+    if args.christmas:
+        filename += "-christmas"
     path = output / f"{filename}-{image.width}x{image.height}.png"
     save_image(image, path, args)
     print(path)
@@ -1150,9 +1569,13 @@ def save_image(image, path, args):
         "Copyright",
         "Map data © OpenStreetMap contributors, https://www.openstreetmap.org/copyright",
     )
+    credit = image.info.get("Imagery")
+    if credit:
+        meta.add_text("Imagery", credit)
     meta.add_text(
         "Description",
-        f"Simulated night lighting, {args.region}, {args.era}, {args.hour}:00 local time",
+        f"Simulated night lighting, {args.region}, {args.era}, {args.hour}:00 local time"
+        + (", Christmas lights" if args.christmas else ""),
     )
     image.save(path, pnginfo=meta, dpi=(args.dpi, args.dpi))
 

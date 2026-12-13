@@ -306,6 +306,9 @@ def generate_yaml(
             print(f"Skipping {layer_path} (not a .gpkg file)")
             continue
         layer_name = layer_path.stem
+        cat = get_category_key(layer_name)
+        if cat not in design:
+            continue
         gdf = gpd.read_file(layer_path, engine="pyogrio", use_arrow=True)
         if mask_gdf is not None:
             gdf = gpd.clip(gdf, mask_gdf)
@@ -327,9 +330,6 @@ def generate_yaml(
                 attrs[col] = vals if len(vals) <= unique_threshold else len(vals)
 
             # style: get settings from design
-            cat = get_category_key(layer_name)
-            if cat not in design:
-                continue  # skip layer if not defined in the design scheme
             settings = design[cat]
             default_style = {
                 "fc": settings["fc"],
@@ -413,14 +413,10 @@ def generate_yaml(
 
             config["layers"][f"{layer_name}{suffix}"] = layer_config
 
-        # If a satellite file is provided, ensure the map section has
-        # a satellite dict and inject the file path.
-        if satellite is not None:
-            config["map"].setdefault(
-                "satellite",
-                {"visible": True, "opacity": 1.0},
-            )
-            config["map"]["satellite"]["path"] = str(satellite)
+    # Raster inputs are independent of the number of vector layers.
+    if satellite is not None:
+        config["map"].setdefault("satellite", {"visible": True, "opacity": 1.0})
+        config["map"]["satellite"]["path"] = str(satellite)
 
     # Handle info panel configuration
     if enable_text and "info_panel" in config["map"]:
@@ -577,9 +573,9 @@ if __name__ == "__main__":
         sys.exit(0)
 
     # Validate required args (if not listing schemes)
-    if not args.layer_files or not args.geojson:
+    if not args.geojson or not (args.layer_files or args.dem_path or args.satellite):
         parser.error(
-            "layer_files and --geojson are required (unless using --list-schemes)"
+            "Provide --geojson and at least one layer, --dem or --satellite"
         )
 
     # Validate scheme name

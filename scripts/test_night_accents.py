@@ -4,9 +4,22 @@ import unittest
 
 import geopandas as gpd
 import numpy as np
+from scipy.spatial import cKDTree
+from shapely.affinity import rotate
 from shapely.geometry import LineString, Point, box
 
-from night_simulation import Lamps, MERCURY, accent_lights, fixtures, parse_args, prepare_roads
+from night_lighting import Lighting
+from night_simulation import (
+    parking_lights,
+    building_lights,
+    street_lights,
+    Lamps,
+    MERCURY,
+    accent_lights,
+    fixtures,
+    parse_args,
+    prepare_roads,
+)
 
 
 def features(shapes=(), **attributes):
@@ -70,6 +83,56 @@ class AccentTests(unittest.TestCase):
         self.assertTrue(
             (fixed.rgb[fixed.xy[:, 1] > 50, 2] > fixed.rgb[fixed.xy[:, 1] > 50, 0]).all()
         )
+
+    def test_parking_rows_follow_lot_and_dim_at_night(self):
+        self.args.lighting = Lighting(realism=True)
+        lot = rotate(box(0, 0, 180, 80), 30)
+        pois = features([lot, box(400, 0, 600, 80)], amenity="parking", lit=["", "no"])
+        evening = parking_lights(pois, self.roads, self.args)
+        self.assertGreater(len(evening.xy), 3)
+        self.assertTrue(all(lot.contains(Point(pt)) for pt in evening.xy))
+        np.testing.assert_allclose(abs(evening.axis[:, 1]), 0.5)
+        self.args.hour = 3
+        late = parking_lights(pois, self.roads, self.args)
+        np.testing.assert_array_equal(evening.xy, late.xy)
+        self.assertTrue((late.power < evening.power).all())
+        pois.loc[0, "lit"] = "yes"
+        np.testing.assert_allclose(parking_lights(pois, self.roads, self.args).power, evening.power)
+        self.assertFalse(len(parking_lights(features(), self.roads, self.args).xy))
+
+    def test_facility_lights_require_evidence_and_stay_on_frontage(self):
+        self.args.lighting = Lighting(realism=True)
+        self.args.variation = 0
+        buildings = features(
+            [box(x, 10, x + 80, 70) for x in (0, 100, 200)],
+            building=["warehouse", "apartments", "industrial"],
+            lit=["yes", "yes", "no"],
+        )
+        lights = building_lights(buildings, self.roads, features(), features(), self.args, 5)
+        self.assertTrue(lights.facility.any())
+        self.assertTrue((lights.xy[:, 0] < 200).all())
+        self.assertTrue((lights.facility == (lights.xy[:, 0] < 100)).all())
+        self.assertGreater(
+            lights.intensity[lights.facility].min(), lights.intensity[~lights.facility].max()
+        )
+        for pt in lights.xy:
+            self.assertTrue(
+                any(shape.exterior.distance(Point(pt)) < 1e-6 for shape in buildings.geometry)
+            )
+
+    def test_rural_lamps_taper_only_on_inferred_stretches(self):
+        self.args.lighting = Lighting(realism=True)
+        road = prepare_roads(features([LineString([(0, 0), (3000, 0)])], highway="primary"))
+        road["developed"] = True
+        centres = cKDTree([(x, 10) for x in range(0, 800, 10)])
+        inferred = street_lights(features(), road, self.args, centres=centres)[1]
+        self.assertGreater(
+            inferred.power[inferred.xy[:, 0] < 700].mean(),
+            10 * inferred.power[inferred.xy[:, 0] > 2000].mean(),
+        )
+        road["lighting"] = "yes"
+        tagged = street_lights(features(), road, self.args, centres=centres)[1]
+        np.testing.assert_allclose(tagged.power, 1.4)
 
     def test_mapped_colours_take_precedence(self):
         self.args.variation = 0

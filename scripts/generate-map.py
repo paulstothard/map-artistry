@@ -1859,6 +1859,8 @@ def draw_map_from_config(
     fit_content: bool = False,
     route_units: str = "auto",
     route_country_code: str = "",
+    *,
+    view_bounds: tuple[float, float, float, float] | None = None,
 ):
     """
     Draws a map based on a YAML config, a GeoJSON mask, and referenced GeoPackage (.gpkg) layers.
@@ -2003,7 +2005,7 @@ def draw_map_from_config(
 
     # --- Render satellite image underlay if configured (drawn immediately after background) ---
     satellite_cfg = cfg.get("map", {}).get("satellite")
-    if satellite_cfg and satellite_cfg.get("visible", True):
+    if satellite_cfg and satellite_cfg.get("path") and satellite_cfg.get("visible", True):
         try:
             with rasterio.open(satellite_cfg["path"]) as src:
                 # Use the image data directly without reprojection
@@ -2317,7 +2319,9 @@ def draw_map_from_config(
             gdf = gpd.clip(gdf, mask_gdf)
             # After clipping, further optimize for ocean by simplifying geometry
             if layer_cfg["layer"] == "ocean":
-                gdf["geometry"] = gdf.simplify(tolerance=0.001, preserve_topology=True)
+                tolerance = layer_cfg["default"].get("simplify_tolerance", 0.001)
+                if tolerance:
+                    gdf["geometry"] = gdf.simplify(tolerance=tolerance, preserve_topology=True)
 
         # only keep features matching this entry’s geometry type
         geom_type = layer_cfg["geometry_type"]
@@ -2347,7 +2351,7 @@ def draw_map_from_config(
                 # Polygon (Polygon or MultiPolygon)
                 if "polygon" in geom:
                     textured = False
-                    if not layer_palette and layer_cfg["layer"] == "ocean":
+                    if water_tone is not None and not layer_palette and layer_cfg["layer"] == "ocean":
                         textured = _render_hillshade_textured_polygon_fill(
                             ax=ax,
                             gdf=subset,
@@ -2428,7 +2432,7 @@ def draw_map_from_config(
             geom_type_lower = layer_cfg["geometry_type"].lower()
             if "polygon" in geom_type_lower:
                 textured = False
-                if not layer_palette and layer_cfg["layer"] == "ocean":
+                if water_tone is not None and not layer_palette and layer_cfg["layer"] == "ocean":
                     textured = _render_hillshade_textured_polygon_fill(
                         ax=ax,
                         gdf=rest,
@@ -2534,6 +2538,14 @@ def draw_map_from_config(
     _yi = (_yt - _yb) * 0.02
     ax.set_xlim(_xl + _xi, _xr - _xi)
     ax.set_ylim(_yb + _yi, _yt - _yi)
+
+    # A caller with an already framed view (west, south, east, north in
+    # degrees) supplies its own aspect and inset. Draw at the target resolution.
+    if view_bounds is not None:
+        west, south, east, north = view_bounds
+        ax.set_aspect("auto")
+        ax.set_xlim(west, east)
+        ax.set_ylim(south, north)
 
     # Render elevation profile and route if configured
     elevation_cfg = mcfg.get("elevation_profile", {})

@@ -82,8 +82,11 @@ build region scheme width="24" height="24" dpi="300" format="png" buffer_km="" t
 # Simulate an aerial night photograph from OpenStreetMap lights and inferred activity
 [arg("center", long="center", help="Latitude,longitude in decimal degrees")]
 [arg("span_km", long="span-km", help="Ground width in kilometres or region for the cached map extent")]
-[arg("lighting", long="lighting", help="Optional night lighting YAML with colour and road settings")]
+[arg("lighting", long="lighting", help="Optional night overlay or legacy lighting preset")]
 [arg("variation", long="variation", help="Lighting variation and traffic clustering (0–1.5)")]
+[arg("background", long="background", value="true", help="Render a background from the cached map layers")]
+[arg("christmas", long="christmas", value="true", help="Decorate buildings and configured roads")]
+[arg("background_opacity", long="background-opacity", help="Background opacity (0–1)")]
 [arg("haze", long="haze", help="Atmospheric scattering multiplier (0–5)")]
 [arg("osm_file", long="osm-file", help="Local OSM PBF or XML extract")]
 [arg("spacing", long="spacing", help="Inferred streetlight spacing multiplier")]
@@ -98,15 +101,27 @@ build region scheme width="24" height="24" dpi="300" format="png" buffer_km="" t
 [arg("height", long="height", help="Map height in inches")]
 [arg("dpi", long="dpi", help="Resolution in DPI")]
 [arg("output_dir", long="output-dir", help="Output folder for PNG images")]
-build-night region driving_side="right" lighting="" center="" span_km="16" variation="1" haze="1" osm_file="" spacing="1" led_kelvin="4250" era="mixed_retrofit" hour="21" traffic="1" exposure="1" seed="42" width="12" height="12" dpi="200" output_dir=output_dir:
+build-night region driving_side="" lighting="" center="" span_km="" variation="" haze="" background="false" christmas="false" background_opacity="" osm_file="" spacing="" led_kelvin="" era="" hour="" traffic="" exposure="" seed="" width="12" height="12" dpi="200" output_dir=output_dir:
     @{{quote(python)}} {{quote(scripts_dir / "night_simulation.py")}} {{quote(region)}} \
         --workspace {{quote(workspace_dir)}} --output-dir {{quote(output_dir)}} \
-        --center={{quote(center)}} --span-km {{quote(span_km)}} --era {{quote(era)}} \
-        {{if lighting == "" { "" } else { "--lighting " + quote(lighting) }}} \
-        --variation {{quote(variation)}} --haze {{quote(haze)}} {{if osm_file == "" { "" } else { "--osm-file " + quote(osm_file) }}} \
-        --spacing {{quote(spacing)}} --led-kelvin {{quote(led_kelvin)}} \
-        --driving-side {{quote(driving_side)}} --hour {{quote(hour)}} --traffic {{quote(traffic)}} --exposure {{quote(exposure)}} \
-        --seed {{quote(seed)}} --width {{quote(width)}} --height {{quote(height)}} --dpi {{quote(dpi)}}
+        --width {{quote(width)}} --height {{quote(height)}} --dpi {{quote(dpi)}} \
+        {{if background == "true" { "--background" } else { "" }}} \
+        {{if christmas == "true" { "--christmas" } else { "" }}} \
+        {{if lighting == "" { "" } else { "--lighting=" + quote(lighting) }}} \
+        {{if center == "" { "" } else { "--center=" + quote(center) }}} \
+        {{if span_km == "" { "" } else { "--span-km=" + quote(span_km) }}} \
+        {{if background_opacity == "" { "" } else { "--background-opacity=" + quote(background_opacity) }}} \
+        {{if osm_file == "" { "" } else { "--osm-file=" + quote(osm_file) }}} \
+        {{if era == "" { "" } else { "--era=" + quote(era) }}} \
+        {{if hour == "" { "" } else { "--hour=" + quote(hour) }}} \
+        {{if traffic == "" { "" } else { "--traffic=" + quote(traffic) }}} \
+        {{if driving_side == "" { "" } else { "--driving-side=" + quote(driving_side) }}} \
+        {{if led_kelvin == "" { "" } else { "--led-kelvin=" + quote(led_kelvin) }}} \
+        {{if spacing == "" { "" } else { "--spacing=" + quote(spacing) }}} \
+        {{if variation == "" { "" } else { "--variation=" + quote(variation) }}} \
+        {{if haze == "" { "" } else { "--haze=" + quote(haze) }}} \
+        {{if exposure == "" { "" } else { "--exposure=" + quote(exposure) }}} \
+        {{if seed == "" { "" } else { "--seed=" + quote(seed) }}}
 
 # Build a route map from region + GPX (region boundary with GPX route overlay)
 [arg("height", long="height", help="Map height in inches")]

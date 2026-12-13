@@ -1,0 +1,43 @@
+# Gallery crops. Bounds are west, south, east, north for local OSM extracts
+# without a cached boundary. View defaults use the map.night_simulation keys.
+edmonton:
+  region: Edmonton, AB
+  bounds: [-113.887009, 53.292340, -113.098310, 53.761180]
+  views:
+    aerial: {lighting: edmonton-aerial.yaml}
+    christmas: {lighting: edmonton-christmas.yaml}
+    christmas-detail:
+      lighting: edmonton-christmas.yaml
+      center: "53.493,-113.581"
+      span_km: 0.63
+      exposure: 0.97
+      width: 12
+      height: 8
+    city: &city {span_km: region, exposure: 2.5}
+    district: {center: "53.536,-113.502", span_km: 14, exposure: 1.55}
+    traffic: {center: "53.532,-113.509", span_km: 1.4}
+    time: {center: "53.536,-113.502", span_km: 5, exposure: 1.35}
+vancouver:
+  region: Vancouver, BC
+  bounds: [-123.293780, 49.146808, -122.954423, 49.368294]
+  views:
+    aerial: {lighting: vancouver-aerial.yaml}
+    city: *city
+    district: {center: "49.283,-123.119", span_km: 10, exposure: 1.55}
+san-francisco:
+  region: San Francisco, CA
+  bounds: [-123.230657, 37.387450, -122.224625, 38.182532]
+  views:
+    city: *city
+    district: {center: "37.786,-122.417", span_km: 14, exposure: 1.55}
+cape-town:
+  region: Cape Town, South Africa
+  bounds: [18.170254, -34.133746, 18.664186, -33.723915]
+  views:
+    city: *city
+banff:
+  region: Banff, AB
+  bounds: [-115.665393, 51.116337, -115.470809, 51.238324]
+  views:
+    aerial: {lighting: banff-aerial.yaml}
+    city: *city
