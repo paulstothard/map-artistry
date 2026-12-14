@@ -21,6 +21,7 @@ class RoadLighting:
     christmas_colours: tuple[str, ...] = ()
     christmas_spacing: float = 0
     ramp_colours: tuple[str, ...] = ()
+    christmas_glow: float = 0
 
 
 @dataclass(frozen=True)
@@ -154,6 +155,7 @@ def parse_lighting(data, colours):
                 "ramp_colours",
                 "christmas_colours",
                 "christmas_spacing",
+                "christmas_glow",
             ],
         )
         names = entry.get("names")
@@ -166,8 +168,9 @@ def parse_lighting(data, colours):
         colour = entry.get("colour")
         if colour is not None and (not isinstance(colour, str) or colour not in colours):
             raise ValueError(f"Unknown road light colour: {colour}")
-        if "christmas_spacing" in entry and "christmas_colours" not in entry:
-            raise ValueError("christmas_spacing needs christmas_colours")
+        for key in ("christmas_spacing", "christmas_glow"):
+            if key in entry and "christmas_colours" not in entry:
+                raise ValueError(f"{key} needs christmas_colours")
         if "ramp_colours" in entry and "ramp_power" not in entry:
             raise ValueError("ramp_colours needs ramp_power")
         sequence = ()
@@ -185,6 +188,7 @@ def parse_lighting(data, colours):
                 sequence,
                 spacing,
                 palette(entry["ramp_colours"], "ramp") if "ramp_colours" in entry else (),
+                number(entry, "christmas_glow", 0, 0, 10),
             )
         )
     landmarks = []

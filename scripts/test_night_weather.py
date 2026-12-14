@@ -22,6 +22,7 @@ from night_perspective import terrain_grid
 from night_poles import regular_distances
 from night_simulation import (
     LIGHT_COLOURS,
+    christmas_bloom,
     fixtures,
     parse_args,
     prepare_scene,
@@ -127,16 +128,45 @@ class WeatherTests(unittest.TestCase):
         np.testing.assert_array_equal(paired.xy[1], ordinary.xy[1])
         np.testing.assert_allclose(sorted((paired.xy + aim)[[0, -1], 1]), [232.6, 267.4])
 
+    def test_glow_changes_only_the_halo_of_decorated_lamps(self):
+        rule = RoadLighting(("example",), christmas_colours=("red",))
+        self.args.christmas = True
+        self.args.lighting = Lighting(realism=True, roads=(rule,))
+        original = self.scene()
+        self.args.lighting = Lighting(realism=True, roads=(replace(rule, christmas_glow=2.5),))
+        decorated = self.scene()
+        for plain, glowing in zip(original.street, decorated.street):
+            a, b = (street_sources(group, self.args)[0] for group in (plain, glowing))
+            np.testing.assert_array_equal(a.xy, b.xy)
+            np.testing.assert_array_equal(a.rgb, b.rgb)
+
+        def halo(scene):
+            # The first mapped lamp is a two-arm median pole.
+            source, _ = street_sources(scene.street[0], self.args)
+            return christmas_bloom(scene.street[:1], [source], self.bounds, (100, 200), 5, 200)
+
+        self.assertIsNone(halo(original))
+        bloom = halo(decorated)
+        self.assertGreater(bloom[50, 100, 0], 0)
+        self.assertEqual(bloom[10, 20, 0], 0)
+        np.testing.assert_allclose(bloom[:, :, 1], bloom[:, :, 0] * 0.015, rtol=1e-5)
+        self.args.christmas = False
+        self.assertIsNone(halo(self.scene()))
+
     def test_spacing_and_parallel_colour_runs(self):
         line = LineString([(0, 0), (600, 0)])
         poles = shapely.STRtree([Point(d, 0) for d in [0, 60, 120, 180, 240, 420, 480, 540, 600]])
         np.testing.assert_allclose(regular_distances(line, poles, 42), [300, 360])
-        palette = RoadLighting(("ring",), christmas_colours=("green", "red"), christmas_spacing=200)
-        colour = street_string(
+        palette = RoadLighting(
+            ("ring",), christmas_colours=("green", "red"), christmas_spacing=200, christmas_glow=2.5
+        )
+        colour, glow = street_string(
             np.array([line, LineString([(560, 30), (0, 30)])]),
             shapely.points([[10, 0], [10, 30], [100, 0], [250, 0]]),
             palette,
         )
+        self.assertGreater(glow[2], glow[0])
+        self.assertAlmostEqual(glow[0], glow[1])
         np.testing.assert_array_equal(colour[:3], [LIGHT_COLOURS["green"]] * 3)
         np.testing.assert_array_equal(colour[3], LIGHT_COLOURS["red"])
 

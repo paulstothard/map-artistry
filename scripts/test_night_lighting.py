@@ -163,7 +163,7 @@ class RoadLightingTests(unittest.TestCase):
         rule = RoadLighting(("ring",), christmas_colours=("red", "green"), christmas_spacing=100)
         lines = np.array([box(0, 0, 400, 400).exterior, box(10, 10, 390, 390).exterior.reverse()])
         points = np.array([Point(x, y) for x in (50, 150) for y in (0, 10)])
-        rgb = street_string(lines, points, rule)
+        rgb, _ = street_string(lines, points, rule)
         np.testing.assert_allclose(rgb[::2], rgb[1::2])
         self.assertNotEqual(rgb[0].argmax(), rgb[2].argmax())
 
@@ -195,16 +195,21 @@ class RoadLightingTests(unittest.TestCase):
             )
             self.assertEqual(read_lighting(path, LIGHT_COLOURS), Lighting(roads=(self.rule,)))
             path.write_text(
-                "roads: [{names: [Ring], christmas_colours: [red, green], christmas_spacing: 500}]"
+                "roads: [{names: [Ring], christmas_colours: [red, green], "
+                "christmas_spacing: 500, christmas_glow: 2.5}]"
             )
             rule = read_lighting(path, LIGHT_COLOURS).roads[0]
             self.assertEqual(rule.christmas_colours, ("red", "green"))
             self.assertEqual(rule.christmas_spacing, 500)
+            self.assertEqual(rule.christmas_glow, 2.5)
             for bad in (
                 "roads: [{names: Ring}]",
                 "roads: [{names: [Ring], christmas_colours: []}]",
                 "roads: [{names: [Ring], christmas_colours: [missing]}]",
                 "roads: [{names: [Ring], christmas_spacing: 50}]",
+                "roads: [{names: [Ring], christmas_glow: 2}]",
+                "roads: [{names: [Ring], christmas_colours: [red], christmas_glow: -1}]",
+                "roads: [{names: [Ring], christmas_colours: [red], christmas_glow: 11}]",
                 "roads: [{names: [Ring], christmas_colours: [red], christmas_spacing: -1}]",
                 "saturation: .nan",
                 "roads: [{names: [Ring], power: -2}]",

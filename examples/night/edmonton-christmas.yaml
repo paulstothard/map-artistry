@@ -21,6 +21,7 @@ map:
       - names: [Anthony Henday Drive, Anthony Henday Drive NW]
         power: 12
         christmas_spacing: 535
+        christmas_glow: 2.5
         ramp_power: 2.5
         ramp_colours: [orange, warm_white, white, yellow, cool_white, orange]
         colour: orange

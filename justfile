@@ -262,6 +262,10 @@ build-all-gpx-schemes gpx width="24" height="24" dpi="300" format="png" buffer_k
 schemes:
     @{{ python }} "{{ scripts_dir }}/generate-config.py" --list-schemes --schemes-dir "{{ schemes_dir }}"
 
+# Run the offline unit and visual regression tests
+test:
+    @MPLBACKEND=Agg {{ python }} -m unittest discover -b -s "{{ scripts_dir }}"
+
 # Internal: Get scheme names only (one per line)
 _get-scheme-names:
     @{{ python }} "{{ scripts_dir }}/generate-config.py" --list-scheme-names --schemes-dir "{{ schemes_dir }}"
@@ -275,6 +279,7 @@ help:
     @echo "  just build-route [--width 24] [--height 24] [--dpi 300] [--format png] [--buffer-km N] [--text-title ...] [--text-subtitle ...] [--text-location ...] [--text-stats ...] [--text-units auto] [--output-dir output] REGION GPX SCHEME"
     @echo "  just build-gpx [--width 24] [--height 24] [--dpi 300] [--format png] [--buffer-km 20] [--text-title ...] [--text-subtitle ...] [--text-location ...] [--text-stats ...] [--text-units auto] [--output-dir output] GPX SCHEME"
     @echo "  just build-night [OPTIONS] REGION"
+    @echo "  just test"
     @echo "  just build-all-schemes [OPTIONS] REGION"
     @echo "  just build-all-route-schemes [OPTIONS] REGION GPX"
     @echo "  just build-all-gpx-schemes [OPTIONS] GPX"

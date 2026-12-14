@@ -206,11 +206,9 @@ The relative brightness of side streets and major roads was tuned visually again
 | --- | --- | --- |
 | [![Vancouver Harbour with bridges across dark water](examples/thumbnails/vancouver-bc-night-simulation-aerial.png)](examples/full/vancouver-bc-night-simulation-aerial.png) | [![Edmonton with different lighting at ring road interchanges](examples/thumbnails/edmonton-ab-night-simulation-aerial.png)](examples/full/edmonton-ab-night-simulation-aerial.png) | [![Warm lights beside the Bow River in Banff](examples/thumbnails/banff-ab-night-simulation-aerial.png)](examples/full/banff-ab-night-simulation-aerial.png) |
 
-**Winter flights over Edmonton.** The [Henday flight](examples/night/edmonton-flight.yaml) and [downtown view](examples/night/edmonton-downtown.yaml) use a digital elevation model to place buildings and lights on the terrain. The [winter view](examples/night/edmonton-winter.yaml) looks straight down across the city. All three use 2% background opacity and light haze. Snow and clouds can be adjusted separately.
+**Anthony Henday Drive from the air.** The [flight preset](examples/night/edmonton-flight.yaml) tilts the camera 55° from vertical and uses a digital elevation model to place buildings and lights on the terrain. The background is set to 2% opacity with light haze.
 
-| Anthony Henday Drive from the air | Downtown across the river valley | Edmonton after snowfall |
-| --- | --- | --- |
-| [![Christmas lights on Anthony Henday Drive](examples/thumbnails/edmonton-ab-night-simulation-flight.png)](examples/full/edmonton-ab-night-simulation-flight.png) | [![Downtown Edmonton in winter](examples/thumbnails/edmonton-ab-night-simulation-downtown.png)](examples/full/edmonton-ab-night-simulation-downtown.png) | [![Edmonton from above with snow and scattered clouds](examples/thumbnails/edmonton-ab-night-simulation-winter.png)](examples/full/edmonton-ab-night-simulation-winter.png) |
+![Christmas lights on Anthony Henday Drive](examples/full/edmonton-ab-night-simulation-flight.png)
 
 Imagery © Esri World Imagery and contributors. Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
 
@@ -325,22 +323,21 @@ map:
 
 For a string of lights along a road, add `christmas_colours` to its lighting rule. With `--christmas`, the [Edmonton preset](examples/night/edmonton.yaml) cycles through five colours one lamp at a time on each carriageway of Anthony Henday Drive. The sequence follows mapped and inferred poles across adjoining road segments. With `realism: true`, a mapped pole centred between two opposing motorway carriageways can illuminate both roads. Both lamps share the pole’s colour and split its power. Ramps keep their usual lighting.
 
-**Edmonton at Christmas.** The [Christmas preset](examples/night/edmonton-christmas.yaml) groups lamps along both sides of Anthony Henday Drive into five repeating colours at roughly 535 m intervals. About 12% of eligible buildings have short strings of lights. Zoom in on Riverbend to see how the strings follow individual façades.
+**Edmonton at Christmas.** The [Christmas preset](examples/night/edmonton-christmas.yaml) groups lamps along both sides of Anthony Henday Drive into five repeating colours at roughly 535 m intervals. About 12% of eligible buildings have short strings of lights.
 
-| Anthony Henday Drive · 29 km | Riverbend · 630 m |
-| --- | --- |
-| [![Five colours around Edmonton’s ring road](examples/thumbnails/edmonton-ab-night-simulation-christmas.png)](examples/full/edmonton-ab-night-simulation-christmas.png) | [![Short strings of Christmas lights along homes in Riverbend](examples/thumbnails/edmonton-ab-night-simulation-christmas-detail.png)](examples/full/edmonton-ab-night-simulation-christmas-detail.png) |
+![Five colours around Edmonton’s ring road, 29 km view](examples/full/edmonton-ab-night-simulation-christmas.png)
 
 Imagery © Esri World Imagery and contributors. Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
 
-To render both views using the cached Edmonton data, run
+To render the 29 km view using the cached Edmonton data, run
 
 ```bash
 ./generate-example-maps.sh --night --view christmas --force
-./generate-example-maps.sh --night --view christmas-detail --force
 ```
 
 In a copy of the preset, set `christmas.coverage` to `0` to decorate just the ring road. To keep the neighbourhood displays and use ordinary street lighting, replace the `roads` list with `roads: []`.
+
+The preset uses `christmas_glow: 2.5` on the road rule to keep the colours visible at small sizes. This setting ranges from 0 (default) to 10 and requires `christmas_colours`. It adds a soft halo to the decorated lamps without changing their spacing or power. With `christmas_spacing`, the halo is strongest near the centre of each colour group.
 
 Omit `christmas_spacing` for individual bulbs. The sequence starts on each continuous carriageway in the view. The usual `power`, `ramp_power` and `colour` settings apply even with Christmas mode off.
 
@@ -412,14 +409,12 @@ just build-night --osm-file alberta-latest.osm.pbf --center 53.536,-113.502 --sp
 
 For lights alone, the renderer requests missing OSM features through OSMnx when no local extract or adequate region cache is available. It caches responses in `$WORKSPACE_DIR/cache/night-simulation/`. PNGs go to `$WORKSPACE_DIR/output/<location>-night-simulation/` or the corresponding subfolder under `--output-dir`.
 
-**Rebuilding the gallery.** The night gallery uses the `examples/` workspace. The same location overlays apply when rebuilding. [Gallery views](examples/night/gallery.yaml) specify framing and exposure for each comparison. Each comparison also sets its lighting era and the value being compared. It saves originals in `examples/output/` (3600 px wide, or 1800 px for the Christmas detail), 1200 px previews in `examples/full/` and 400 px thumbnails in `examples/thumbnails/`. Existing preview pairs are skipped. Use `--force` to regenerate them from source data.
+**Rebuilding the gallery.** The night gallery uses the `examples/` workspace. The same location overlays apply when rebuilding. [Gallery views](examples/night/gallery.yaml) specify framing and exposure for each comparison. Each comparison also sets its lighting era and the value being compared. It saves originals in `examples/output/` (usually 3600 px wide), 1200 px previews in `examples/full/` and 400 px thumbnails in `examples/thumbnails/`. Existing preview pairs are skipped. Use `--force` to regenerate them from source data.
 
 ```bash
 ./generate-example-maps.sh --night
 ./generate-example-maps.sh --night --view aerial --force
 ./generate-example-maps.sh --night --view flight --force
-./generate-example-maps.sh --night --view downtown --force
-./generate-example-maps.sh --night --view winter --force
 ./generate-example-maps.sh --night --city edmonton --view city --force
 ./generate-example-maps.sh --night --city vancouver --era led_dominant --force
 ./generate-example-maps.sh --night --city banff --osm-file alberta-latest.osm.pbf --force
@@ -732,6 +727,12 @@ map-artistry/
 ## Cache
 
 OSM query responses are cached in your workspace's `cache/` directory (by default `user/cache/`). The `examples/cache/` directory serves the same purpose for the bundled example maps. Both can be deleted at any time to force fresh downloads.
+
+## Testing
+
+Run `just test` from the repository root. The offline suite uses temporary data and requires no map downloads. Tests for the optional C++ renderer are skipped when `c++` is unavailable.
+
+Three visual tests render a GPX route, shaded terrain and a synthetic satellite layer through the standard map workflow. They compare the results with [small reference images](scripts/reference_maps), allowing minor differences in antialiasing and rounding. A failure reports a temporary folder containing the new image and, when dimensions match, a pixel difference image. For an intentional design change, review the result, copy the new map over the matching reference and rerun `just test`.
 
 ## Author
 

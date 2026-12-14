@@ -114,6 +114,7 @@ class Lamps:
     aim: np.ndarray | None = None
     christmas: tuple[np.ndarray, np.ndarray] | None = None
     arms: tuple[np.ndarray, np.ndarray, np.ndarray] | None = None
+    christmas_glow: np.ndarray | None = None
 
 
 @dataclass
@@ -267,7 +268,7 @@ def local_development(roads, centres, land):
 
 
 def street_string(lines, points, rule):
-    """Follow merged ways, counting actual poles unless a wide-view spacing is given."""
+    """Return each pole’s colour and halo gain along the merged road geometry."""
     palette = np.array([LIGHT_COLOURS[c] for c in rule.christmas_colours])
     chain = shapely.STRtree(lines).nearest(points)
     if not rule.christmas_spacing:
@@ -276,7 +277,7 @@ def street_string(lines, points, rule):
         _, rank = repeat_indices(np.bincount(chain))
         rgb = np.empty((len(points), 3))
         rgb[order] = palette[rank % len(palette)]
-        return rgb
+        return rgb, np.full(len(points), rule.christmas_glow)
 
     # Synchronize both sides of a divided ring road using a single distance
     # reference. Each closed loop should contain a whole number of repeats.
@@ -296,7 +297,10 @@ def street_string(lines, points, rule):
     count = length / rule.christmas_spacing
     count[closed] = np.maximum(1, np.rint(count[closed] / len(palette))) * len(palette)
     position = shapely.line_locate_point(lines[chain], points, normalized=True) * count[chain]
-    return palette[position.astype(int) % len(palette)]
+    # Emphasise the centre of a colour run only in its diffuse halo.
+    # The bulbs themselves keep their actual positions and intensity.
+    glow = rule.christmas_glow * (0.015 + 0.985 * np.sin(np.pi * position) ** 8)
+    return palette[position.astype(int) % len(palette)], glow
 
 
 def decorate_streets(roads, rules, sources, memberships):
@@ -307,15 +311,20 @@ def decorate_streets(roads, rules, sources, memberships):
         return
     xy = np.concatenate([group.xy[ix] for group, ix in zip(sources, indices)])
     rgb = np.empty((len(xy), 3))
+    glow = np.zeros(len(xy))
     for i in np.unique(membership):
         parts = roads.geometry[roads.string_id == i].drop_duplicates().to_numpy()
         lines = shapely.get_parts(shapely.line_merge(shapely.multilinestrings(parts)))
         selected = membership == i
-        rgb[selected] = street_string(lines, shapely.points(xy[selected]), rules[i])
+        rgb[selected], glow[selected] = street_string(lines, shapely.points(xy[selected]), rules[i])
     start = 0
     for group, ix in zip(sources, indices):
         if len(ix):
             group.christmas = ix, rgb[start : start + len(ix)]
+            gains = glow[start : start + len(ix)]
+            if gains.any():
+                group.christmas_glow = np.zeros(len(group.xy))
+                group.christmas_glow[ix] = gains
         start += len(ix)
 
 
@@ -1123,6 +1132,27 @@ def blur(image, sigma):
     return gaussian_filter(image, sigma, axes=(0, 1), mode="constant")
 
 
+def christmas_bloom(groups, sources, extent, shape, metres, width):
+    """Scatter only the decorated fixtures, before moving their beams to the road."""
+    strings = []
+    for group, source in zip(groups, sources):
+        gain = group.christmas_glow
+        if gain is None:
+            continue
+        if group.arms is not None:
+            # street_sources appends the second arm with half the pole's energy.
+            gain = np.concatenate([gain, gain[group.arms[0]]])
+        ix = np.flatnonzero(gain)
+        strings.append(Sources(source.xy[ix], source.rgb[ix] * gain[ix, None]))
+    if not strings:
+        return None
+    # A fixed fraction of the frame keeps the halo visible at thumbnail size.
+    # Reduce the energy close up, where bulbs can be resolved individually.
+    radius = min(75, width * metres / 515)
+    strength = 0.85 * min(1, (radius / 55) ** 2)
+    return blur(deposit(strings, extent, shape, metres), max(0.6, radius / metres)) * strength
+
+
 def ground_image(groups, cores, extent, shape, metres, radius, args):
     """Integrate an asymmetric beam along the road or building frontage."""
     if metres >= radius * 1.6 or args.variation == 0:
@@ -1362,6 +1392,7 @@ def render(scene, args, emitters=None):
             (other[len(distant) :], 4.5, False),
         ):
             emitters.extend((s.xy, height, s.rgb, on_road) for s in sources)
+    halo = christmas_bloom(scene.street, street, extent, shape, metres, shape[1] - 2 * pad)
     lamps = deposit(street, extent, shape, metres)
     for source, aim in zip(street, aims):
         if aim is not None:
@@ -1378,6 +1409,9 @@ def render(scene, args, emitters=None):
     lamps += nearby
     del ground, nearby
     light = pools
+    if halo is not None:
+        light += halo
+        del halo
     if emitters is None:
         # A tilted camera projects these cores separately at the source height.
         light += blur(lamps, max(0.62, (0.68 - 0.44 * detail) / metres)) * 0.19
